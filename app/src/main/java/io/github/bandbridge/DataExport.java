@@ -69,45 +69,21 @@ public final class DataExport {
     public static Result export(Context ctx) throws Exception {
         Result result = new Result();
 
-        List<File> dataFiles = new ArrayList<>();
-        File dir = ctx.getFilesDir();
-        File[] all = dir == null ? null : dir.listFiles();
-        if (all != null) {
-            for (File f : all) {
-                String name = f.getName();
-                if (f.isFile() && name.startsWith("hw_") && name.endsWith(".json")) dataFiles.add(f);
-            }
-        }
-        dataFiles.sort((a, b) -> a.getName().compareTo(b.getName()));
+        List<File> dataFiles = dataFiles(ctx);
 
         String stamp = new SimpleDateFormat("yyyyMMdd-HHmmss", Locale.ROOT).format(new Date());
 
         // 1) 一个 JSON：原样打包，不做任何改写
-        StringBuilder json = new StringBuilder();
-        json.append("{\n");
-        json.append("  \"app\": \"Huawei Band Bridge\",\n");
-        json.append("  \"version\": \"").append(BuildInfo.VERSION).append("\",\n");
-        json.append("  \"exportedAt\": \"").append(isoNow()).append("\",\n");
-        json.append("  \"note\": \"本机存档原样导出；hw_samples 每行是 [秒级时间戳, 心率, 血氧, 步数, 静息心率]。\",\n");
-        json.append("  \"files\": {\n");
-        boolean first = true;
-        for (File f : dataFiles) {
-            String raw = readText(f);
-            if (raw == null || raw.trim().isEmpty()) continue;
-            if (!first) json.append(",\n");
-            first = false;
-            json.append("    \"").append(escape(f.getName())).append("\": ").append(raw.trim());
-        }
-        json.append("\n  }\n}\n");
+        String json = snapshotJson(dataFiles);
         result.written.add(write(ctx, "bandbridge-export-" + stamp + ".json", "application/json",
-                json.toString().getBytes(StandardCharsets.UTF_8)));
+                json.getBytes(StandardCharsets.UTF_8)));
 
         // 2) 每个存档一个 CSV：能摊平的才写，摊不平的跳过（JSON 里仍然完整）
         for (File f : dataFiles) {
             try {
                 String csv = toCsv(readText(f));
                 if (csv == null) continue;
-                String base = f.getName().substring("hw_".length(), f.getName().length() - ".json".length());
+                String base = baseName(f);
                 result.written.add(write(ctx, "bandbridge-" + base + "-" + stamp + ".csv", "text/csv",
                         csv.getBytes(StandardCharsets.UTF_8)));
             } catch (Throwable ignored) {
@@ -119,6 +95,111 @@ public final class DataExport {
         return result;
     }
 
+
+    /** 本机所有存档（filesDir 下的 hw_*.json），按文件名排好。 */
+    static List<File> dataFiles(Context ctx) {
+        List<File> dataFiles = new ArrayList<>();
+        File dir = ctx.getFilesDir();
+        File[] all = dir == null ? null : dir.listFiles();
+        if (all != null) {
+            for (File f : all) {
+                String name = f.getName();
+                if (f.isFile() && name.startsWith("hw_") && name.endsWith(".json")) dataFiles.add(f);
+            }
+        }
+        dataFiles.sort((a, b) -> a.getName().compareTo(b.getName()));
+        return dataFiles;
+    }
+
+    /** hw_samples.json → samples */
+    static String baseName(File f) {
+        return f.getName().substring("hw_".length(), f.getName().length() - ".json".length());
+    }
+
+    /** 所有存档原样打成一个 JSON（字段一个不少）。 */
+    static String snapshotJson(List<File> dataFiles) {
+        StringBuilder json = new StringBuilder();
+        json.append("{\n");
+        json.append("  \"app\": \"Huawei Band Bridge\",\n");
+        json.append("  \"version\": \"").append(BuildInfo.VERSION).append("\",\n");
+        json.append("  \"exportedAt\": \"").append(isoNow()).append("\",\n");
+        json.append("  \"note\": \"本机存档原样导出；hw_samples 每行是 [秒级时间戳, 心率, 血氧, 步数, 静息心率]；hw_sleep 每行是 [开始秒, 结束秒, 睡眠类型]。\",\n");
+        json.append("  \"files\": {\n");
+        boolean first = true;
+        for (File f : dataFiles) {
+            String raw = readText(f);
+            if (raw == null || raw.trim().isEmpty()) continue;
+            if (!first) json.append(",\n");
+            first = false;
+            json.append("    \"").append(escape(f.getName())).append("\": ").append(raw.trim());
+        }
+        json.append("\n  }\n}\n");
+        return json.toString();
+    }
+
+    /**
+     * 把一份存档按天拆成 CSV：键是日期（yyyy-MM-dd），值是那天的 CSV。
+     * 认不出日期的行放在键 "" 下（自动导出写成 all.csv）。格式不适合表格时返回空表。
+     * 自动导出用它：每天一个文件，只重写内容变了的那几天。
+     */
+    static Map<String, String> dailyCsv(String raw) {
+        Map<String, String> out = new java.util.TreeMap<>();
+        Object root = parse(raw);
+        if (root == null) return out;
+
+        if (root instanceof JSONArray && isPositional((JSONArray) root)) {
+            JSONArray array = (JSONArray) root;
+            Map<String, JSONArray> byDay = new java.util.TreeMap<>();
+            for (int i = 0; i < array.length(); i++) {
+                JSONArray row = array.optJSONArray(i);
+                if (row == null) continue;
+                String day = dateOf(row.optLong(0, 0));
+                JSONArray bucket = byDay.get(day);
+                if (bucket == null) byDay.put(day, bucket = new JSONArray());
+                bucket.put(row);
+            }
+            for (Map.Entry<String, JSONArray> e : byDay.entrySet()) out.put(e.getKey(), positionalCsv(e.getValue()));
+            return out;
+        }
+
+        List<Map<String, String>> rows = objectRows(root);
+        Map<String, List<Map<String, String>>> byDay = new java.util.TreeMap<>();
+        for (Map<String, String> row : rows) {
+            String day = dateOfRow(row);
+            List<Map<String, String>> bucket = byDay.get(day);
+            if (bucket == null) byDay.put(day, bucket = new ArrayList<>());
+            bucket.add(row);
+        }
+        for (Map.Entry<String, List<Map<String, String>>> e : byDay.entrySet()) out.put(e.getKey(), renderCsv(e.getValue()));
+        return out;
+    }
+
+    private static Object parse(String raw) {
+        if (raw == null || raw.trim().isEmpty()) return null;
+        try {
+            return new JSONArray(raw);
+        } catch (Throwable notArray) {
+            try {
+                return new JSONObject(raw);
+            } catch (Throwable notObject) {
+                return null;
+            }
+        }
+    }
+
+    private static List<Map<String, String>> objectRows(Object root) {
+        List<Map<String, String>> rows = new ArrayList<>();
+        if (root instanceof JSONArray) {
+            appendObjectRows((JSONArray) root, rows);
+        } else if (root instanceof JSONObject) {
+            JSONObject object = (JSONObject) root;
+            JSONArray nested = firstArray(object);
+            if (nested != null) appendObjectRows(nested, rows);
+            else rows.add(flattenOne(object));
+        }
+        return rows;
+    }
+
     /* ── CSV ── */
 
     /**
@@ -126,39 +207,15 @@ public final class DataExport {
      * 兼容三种存法：数组的数组（分钟数据）、数组的对象（科学睡眠）、
      * 对象里套数组（压力 / 情绪：{recs:[...]}）。
      */
-    private static String toCsv(String raw) throws Exception {
-        if (raw == null || raw.trim().isEmpty()) return null;
-
-        Object root;
-        try {
-            root = new JSONArray(raw);
-        } catch (Throwable notArray) {
-            try {
-                root = new JSONObject(raw);
-            } catch (Throwable notObject) {
-                return null;
-            }
-        }
-
-        List<Map<String, String>> rows = new ArrayList<>();
-
+    private static String toCsv(String raw) {
+        Object root = parse(raw);
+        if (root == null) return null;
         if (root instanceof JSONArray) {
             JSONArray array = (JSONArray) root;
             if (array.length() == 0) return null;
-            if (isPositional(array)) {
-                return samplesCsv(array);
-            }
-            appendObjectRows(array, rows);
-        } else {
-            JSONObject object = (JSONObject) root;
-            JSONArray nested = firstArray(object);
-            if (nested != null) {
-                appendObjectRows(nested, rows);
-            } else {
-                rows.add(flattenOne(object));
-            }
+            if (isPositional(array)) return positionalCsv(array);
         }
-
+        List<Map<String, String>> rows = objectRows(root);
         if (rows.isEmpty()) return null;
         return renderCsv(rows);
     }
@@ -171,6 +228,31 @@ public final class DataExport {
         } catch (Throwable ignored) {
             return false;
         }
+    }
+
+    /** 数组的数组：3 个数是睡眠分段 [开始秒, 结束秒, 类型]，其余按分钟数据。 */
+    private static String positionalCsv(JSONArray array) {
+        JSONArray first = array.optJSONArray(0);
+        if (first != null && first.length() == 3) return sleepCsv(array);
+        return samplesCsv(array);
+    }
+
+    /** hw_sleep.json：date,start,end,start_epoch_sec,end_epoch_sec,minutes,type */
+    private static String sleepCsv(JSONArray array) {
+        StringBuilder sb = new StringBuilder("date,start,end,start_epoch_sec,end_epoch_sec,minutes,type\n");
+        for (int i = 0; i < array.length(); i++) {
+            JSONArray row = array.optJSONArray(i);
+            if (row == null) continue;
+            long s = row.optLong(0, 0), e = row.optLong(1, 0);
+            sb.append(dateOf(s)).append(',')
+                    .append(timeOf(s)).append(',')
+                    .append(timeOf(e)).append(',')
+                    .append(s).append(',')
+                    .append(e).append(',')
+                    .append(e > s ? (e - s) / 60 : 0).append(',')
+                    .append(row.optLong(2, 0)).append('\n');
+        }
+        return sb.toString();
     }
 
     /** hw_samples.json：date,time,t_epoch_sec,hr,spo2,steps,rest_hr */
@@ -341,7 +423,7 @@ public final class DataExport {
 
     /* ── 小工具 ── */
 
-    private static String readText(File file) {
+    static String readText(File file) {
         try {
             long length = file.length();
             if (length <= 0 || length > 32L * 1024 * 1024) return null;
