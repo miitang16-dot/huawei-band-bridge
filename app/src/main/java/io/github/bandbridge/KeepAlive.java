@@ -94,6 +94,7 @@ final class KeepAlive {
     public static final class Receiver extends BroadcastReceiver {
         @Override public void onReceive(Context c, Intent intent) {
             String a = intent == null ? null : intent.getAction();
+            try { AutoExport.kick(c); } catch (Throwable ignored) { }   // 定时导出：华为把 Job 推迟时，这里补一下
             if (!wanted(c)) return;
             if (Intent.ACTION_BOOT_COMPLETED.equals(a) || "android.intent.action.QUICKBOOT_POWERON".equals(a)) {
                 if (bootWanted(c)) ensureRunning(c, "boot");

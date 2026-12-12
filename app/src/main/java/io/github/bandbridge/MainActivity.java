@@ -68,6 +68,10 @@ public class MainActivity extends Activity {
     private Switch mcpSwitch;
     private TextView mcpPill, mcpAddr, mcpToken, mcpTokenBtn;
     private boolean showToken = false;
+    /* auto export */
+    private static final int RC_TREE = 41;
+    private TextView aeStatus, aeFolder;
+    private Switch aeSwitch;
     /* data */
     private TextView exportSub, logView, logToggle;
     private boolean logOpen = false;
@@ -103,6 +107,7 @@ public class MainActivity extends Activity {
         buildKeepAlive(col);
         buildMcp(col);
         buildProfile(col);
+        buildAutoExport(col);
         buildData(col);
 
         TextView foot = ui.small("手环桥 " + BuildInfo.VERSION + " · AGPL-3.0 · 不是华为官方应用，数据只存在这台手机上");
@@ -472,6 +477,193 @@ public class MainActivity extends Activity {
         }));
     }
 
+    private void buildAutoExport(LinearLayout col) {
+        ui.section(col, "自动导出");
+        LinearLayout c = ui.card(col);
+        SharedPreferences sp = AutoExport.sp(this);
+
+        LinearLayout top = new LinearLayout(this);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout tl = new LinearLayout(this);
+        tl.setOrientation(LinearLayout.VERTICAL);
+        tl.addView(ui.text("定时自动导出", 15, ui.t.ink, Ui.MEDIUM));
+        aeStatus = ui.meta(AutoExport.status(this));
+        aeStatus.setPadding(0, ui.dp(3), 0, 0);
+        tl.addView(aeStatus);
+        top.addView(tl, new LinearLayout.LayoutParams(0, -2, 1f));
+        aeSwitch = new Switch(this);
+        aeSwitch.setChecked(AutoExport.enabled(this));
+        aeSwitch.setOnCheckedChangeListener((b, on) -> {
+            sp.edit().putBoolean("on", on).apply();
+            AutoExport.reschedule(this);
+            if (on) {
+                if (AutoExport.configured(this)) { AutoExport.kick(this); toast("开好了，马上先导出一次"); }
+                else toast("开好了，再选一下导到哪里");
+            }
+            refresh();
+        });
+        top.addView(aeSwitch);
+        c.addView(top);
+
+        TextView lead = ui.meta("每隔几小时把数据写到你指定的地方，方便自己拿去分析。每种数据一天一个 CSV，只重写有变化的那几天；另有一份完整的 JSON 每次覆盖。手机里每分钟数据只留 10 天，开着它就不会丢。");
+        lead.setPadding(0, ui.dp(10), 0, 0);
+        c.addView(lead);
+
+        // where: folder / WebDAV
+        LinearLayout folderBox = new LinearLayout(this), davBox = new LinearLayout(this);
+        folderBox.setOrientation(LinearLayout.VERTICAL);
+        davBox.setOrientation(LinearLayout.VERTICAL);
+        boolean dav0 = AutoExport.TARGET_DAV.equals(AutoExport.target(this));
+        c.addView(label("导到哪里"));
+        c.addView(segmented(new String[]{"手机里的文件夹", "WebDAV（坚果云）"}, dav0 ? 1 : 0, i -> {
+            sp.edit().putString("target", i == 1 ? AutoExport.TARGET_DAV : AutoExport.TARGET_FOLDER).apply();
+            folderBox.setVisibility(i == 1 ? View.GONE : View.VISIBLE);
+            davBox.setVisibility(i == 1 ? View.VISIBLE : View.GONE);
+            AutoExport.reschedule(this);
+            refresh();
+        }), new LinearLayout.LayoutParams(-1, -2));
+
+        aeFolder = ui.body(folderLabel(AutoExport.treeUri(this)));
+        aeFolder.setPadding(ui.dp(2), ui.dp(12), 0, 0);
+        folderBox.addView(aeFolder);
+        TextView fh = ui.small("会在里面建一个 HuaweiBandBridge 文件夹。让坚果云、Syncthing 这类同步 App 盯着这个文件夹，就会自己同步走。");
+        fh.setPadding(ui.dp(2), ui.dp(6), 0, 0);
+        folderBox.addView(fh);
+        ui.buttons(folderBox, ui.tonal("选文件夹", v -> {
+            try {
+                startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                                | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION), RC_TREE);
+            } catch (Throwable t) { toast("这台手机打不开选文件夹的界面"); }
+        }));
+        c.addView(folderBox);
+
+        LinearLayout df = new LinearLayout(this);
+        df.setOrientation(LinearLayout.VERTICAL);
+        df.setPadding(0, ui.dp(2), 0, 0);
+        String url0 = AutoExport.davUrl(this);
+        EditText url = ui.field(df, "地址", "https://dav.jianguoyun.com/dav/", url0.isEmpty() ? "https://dav.jianguoyun.com/dav/" : url0,
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        EditText user = ui.field(df, "账号", "坚果云登录邮箱", AutoExport.davUser(this),
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS);
+        EditText pass = ui.field(df, "应用密码", "不是登录密码", AutoExport.davPass(this),
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        pass.setTransformationMethod(android.text.method.PasswordTransformationMethod.getInstance());   // setSingleLine 会把它冲掉
+        for (int i = 0; i < df.getChildCount(); i++) ((LinearLayout.LayoutParams) df.getChildAt(i).getLayoutParams()).topMargin = ui.dp(12);
+        davBox.addView(df);
+        TextView dh = ui.small("坚果云：网页版「账户信息 › 安全选项 › 第三方应用管理」里添加应用，生成的那串就是应用密码。只支持 https。密码只存在这台手机上。");
+        dh.setPadding(ui.dp(2), ui.dp(8), 0, 0);
+        davBox.addView(dh);
+        TextView test = ui.tonal("保存并测试", null);
+        test.setOnClickListener(v -> {
+            String u = url.getText().toString().trim(), n = user.getText().toString().trim(), pw = pass.getText().toString();
+            sp.edit().putString("davUrl", u).putString("davUser", n).putString("davPass", pw).apply();
+            AutoExport.reschedule(this);
+            test.setText("测试中…");
+            Ui.enable(test, false);
+            new Thread(() -> {
+                String err = AutoExport.testDav(u, n, pw);
+                runOnUiThread(() -> {
+                    test.setText("保存并测试");
+                    Ui.enable(test, true);
+                    toast(err == null ? "连上了，保存好了" : "保存了，但是连不上：" + err);
+                    refresh();
+                });
+            }, "band-davtest").start();
+        });
+        ui.buttons(davBox, test);
+        c.addView(davBox);
+        folderBox.setVisibility(dav0 ? View.GONE : View.VISIBLE);
+        davBox.setVisibility(dav0 ? View.VISIBLE : View.GONE);
+
+        // how often
+        c.addView(label("多久导一次"));
+        int h0 = AutoExport.everyHours(this), sel = 2;
+        for (int i = 0; i < AutoExport.HOURS.length; i++) if (AutoExport.HOURS[i] == h0) sel = i;
+        c.addView(segmented(new String[]{"6 小时", "12 小时", "每天"}, sel, i -> {
+            sp.edit().putInt("hours", AutoExport.HOURS[i]).apply();
+            AutoExport.reschedule(this);
+        }), new LinearLayout.LayoutParams(-1, -2));
+
+        TextView now = ui.tonal("现在导出一次", null), all = ui.tonal("全部重写", null);
+        now.setOnClickListener(v -> runAutoExport(now, false));
+        all.setOnClickListener(v -> runAutoExport(all, true));
+        ui.buttons(c, now, all);
+    }
+
+    private void runAutoExport(TextView btn, boolean all) {
+        if (!AutoExport.configured(this)) { toast("先选好导到哪里"); return; }
+        CharSequence label = btn.getText();
+        btn.setText("导出中…");
+        Ui.enable(btn, false);
+        new Thread(() -> {
+            AutoExport.Outcome o = AutoExport.run(this, all);
+            runOnUiThread(() -> {
+                btn.setText(label);
+                Ui.enable(btn, true);
+                toast(o.error == null ? o.summary() : "没成功：" + o.error);
+                refresh();
+            });
+        }, "band-autoexport-now").start();
+    }
+
+    @Override protected void onActivityResult(int rc, int result, Intent data) {
+        super.onActivityResult(rc, result, data);
+        if (rc != RC_TREE || result != RESULT_OK || data == null || data.getData() == null) return;
+        android.net.Uri tree = data.getData();
+        try {
+            getContentResolver().takePersistableUriPermission(tree,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+        } catch (Throwable t) { toast("这个文件夹没法长期写入，换一个试试"); return; }
+        AutoExport.sp(this).edit().putString("tree", tree.toString()).apply();
+        AutoExport.reschedule(this);
+        if (aeFolder != null) aeFolder.setText(folderLabel(tree.toString()));
+        toast(AutoExport.enabled(this) ? "选好了，到点就会导到这里" : "选好了，记得打开上面的开关");
+        refresh();
+    }
+
+    /** "content://…/tree/primary%3ADocuments%2F坚果云" → "内部存储/Documents/坚果云" */
+    private static String folderLabel(String tree) {
+        if (tree == null || tree.isEmpty()) return "还没选文件夹";
+        try {
+            String id = android.provider.DocumentsContract.getTreeDocumentId(android.net.Uri.parse(tree));
+            if (id.startsWith("primary:")) return "内部存储/" + id.substring("primary:".length());
+            return id;
+        } catch (Throwable t) { return tree; }
+    }
+
+    private TextView label(String s) {
+        TextView l = ui.text(s, 12, ui.t.sub, Ui.MEDIUM);
+        l.setPadding(ui.dp(2), ui.dp(16), 0, ui.dp(6));
+        return l;
+    }
+
+    /** Segmented control like the gender picker in 个人资料. */
+    private LinearLayout segmented(String[] labels, int selected, java.util.function.IntConsumer onPick) {
+        LinearLayout seg = new LinearLayout(this);
+        seg.setPadding(ui.dp(3), ui.dp(3), ui.dp(3), ui.dp(3));
+        seg.setBackground(ui.round(ui.t.surface2, 12));
+        TextView[] opts = new TextView[labels.length];
+        final int[] cur = {selected};
+        Runnable paint = () -> {
+            for (int i = 0; i < opts.length; i++) {
+                boolean on = i == cur[0];
+                opts[i].setBackground(on ? ui.round(ui.t.surface, 9) : null);
+                opts[i].setTextColor(on ? ui.t.ink : ui.t.sub);
+            }
+        };
+        for (int i = 0; i < labels.length; i++) {
+            final int idx = i;
+            opts[i] = ui.text(labels[i], 14, ui.t.ink, Ui.MEDIUM);
+            opts[i].setGravity(Gravity.CENTER);
+            opts[i].setMinHeight(ui.dp(40));
+            opts[i].setOnClickListener(v -> { if (cur[0] == idx) return; cur[0] = idx; paint.run(); onPick.accept(idx); });
+            seg.addView(opts[i], new LinearLayout.LayoutParams(0, -2, 1f));
+        }
+        paint.run();
+        return seg;
+    }
+
     private void buildData(LinearLayout col) {
         ui.section(col, "数据");
         LinearLayout g = ui.group(col);
@@ -612,6 +804,7 @@ public class MainActivity extends Activity {
     }
 
     private void refreshViews() {
+        if (aeStatus != null) aeStatus.setText(AutoExport.status(this));
         BandService s = BandService.instance;
         BandSession bs = s == null ? null : s.session;
         renderConnection(s, bs);

@@ -1,6 +1,6 @@
 package io.github.bandbridge;
 
 final class BuildInfo {
-    static final String VERSION = "0.1.15";
+    static final String VERSION = "0.1.16";
     private BuildInfo() {}
 }

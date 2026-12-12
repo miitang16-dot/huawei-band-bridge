@@ -47,6 +47,10 @@
         <service android:name=".BandService" android:exported="false"
             android:foregroundServiceType="connectedDevice" />
 
+        <!-- 定时自动导出（JobScheduler，每小时醒一次看到没到点） -->
+        <service android:name=".AutoExport$Job" android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
         <service android:name=".MediaListener" android:exported="true"
             android:label="手环桥 · 读取正在播放的歌名"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">

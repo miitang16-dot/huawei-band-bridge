@@ -3,7 +3,7 @@
 **Let your AI read your Huawei band directly. No Huawei Health app, no Huawei ID, no cloud.**
 ([中文](README.md))
 
-> 🧪 **Test release** (currently 0.1.15). The protocol core runs on one HUAWEI Band 10. The app and the MCP
+> 🧪 **Test release** (currently 0.1.16). The protocol core runs on one HUAWEI Band 10. The app and the MCP
 > server are still being checked feature by feature on a real device. Every item below carries an evidence
 > level, and nothing that has not run on a device is called "verified".
 
@@ -53,6 +53,7 @@ The long write-up is in [`docs/reverse-engineering.md`](docs/reverse-engineering
 | Band music page → phone player | Play / pause / previous / next / volume | `[IMPLEMENTED]` |
 | Health page in the app | Banner, six tiles, four chart sections | `[IMPLEMENTED]` (not yet seen on a device) |
 | Data export | JSON plus one CSV per store | `[IMPLEMENTED]` (file writing not yet checked on a device) |
+| Scheduled auto-export | Every 6 / 12 / 24 h to a phone folder (SAF, for sync apps) or WebDAV (e.g. Jianguoyun); one CSV per day, only changed days rewritten | `[IMPLEMENTED]` (not yet checked on a device) |
 
 **About heartbeat live.** The first two device runs (0.1.1) gave **87 valid beats + 109 discarded samples (196)** in
 1 minute and **279 + 337 (616)** in 3 minutes, both with a lag estimate of 0 ms. A third 3-minute run (0.1.8) gave
