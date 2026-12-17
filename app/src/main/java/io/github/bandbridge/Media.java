@@ -47,18 +47,42 @@ final class Media {
     }
 
     void start() {
-        if (!hasAccess(app)) return;
+        if (msm != null) return;                                   /* 已经接过一次了，别重复注册 */
+        if (!hasAccess(app)) { probe("start | no access"); return; }
         try {
             msm = (MediaSessionManager) app.getSystemService(Context.MEDIA_SESSION_SERVICE);
             ComponentName cn = new ComponentName(app, MediaListener.class);
             msm.addOnActiveSessionsChangedListener(sessionsCb, cn, h);
+            List<MediaController> l = msm.getActiveSessions(cn);
+            probe("start | ok sessions=" + (l == null ? 0 : l.size()) + " nowPlaying=" + (l != null && !l.isEmpty()));
+            pick(l);
+        } catch (Throwable t) { probe("start fail | " + t.getClass().getSimpleName()); }
+    }
+
+    /** ★0.1.18【她 2026-12-17：「我前端放歌手环显示歌名，手机放歌不显示」】——
+       病：Media.start() 只在 BandService.onCreate 跑一次；那时还没给「通知使用权」的话
+           它直接 return，msm 永远是 null ⇒ 之后用户把权限开了，也【不会重新接上】✗
+           （界面上的「去开启」按钮只跳系统设置，回来没人重新 start）
+       修：权限一开（NotificationListenerService.onListenerConnected）或界面回来（onResume）
+           就调这里：没接过 ⇒ 补 start()；接过 ⇒ 重新拉一次当前会话。*/
+    void recheck() {
+        if (!hasAccess(app)) { stop(); return; }
+        if (msm == null) { start(); return; }
+        try {
+            ComponentName cn = new ComponentName(app, MediaListener.class);
             pick(msm.getActiveSessions(cn));
         } catch (Throwable ignored) { }
+    }
+
+    private String lastProbe = "";
+    private void probe(String what) {
+        try { if (!what.equals(lastProbe)) { lastProbe = what; io.github.bandbridge.core.Probe.post("hwmusic", what); } } catch (Throwable ignored) { }
     }
 
     void stop() {
         try { if (msm != null) msm.removeOnActiveSessionsChangedListener(sessionsCb); } catch (Throwable ignored) { }
         if (cur != null) { try { cur.unregisterCallback(cb); } catch (Throwable ignored) { } cur = null; }
+        msm = null;     /* ★0.1.18 清掉 ⇒ 之后权限再给（recheck）能重新 start ✓ */
     }
 
     private void pick(List<MediaController> list) {
@@ -70,13 +94,14 @@ final class Media {
         if (cur != null) { try { cur.unregisterCallback(cb); } catch (Throwable ignored) { } }
         cur = best;
         if (cur != null) { try { cur.registerCallback(cb, h); } catch (Throwable ignored) { } }
+        probe("pick | n=" + (list == null ? 0 : list.size()) + " cur=" + (cur != null) + " hasAccess=" + hasAccess(app));
         changed.onChanged();
     }
 
     /** {title, artist, playing} or null */
     JSONObject nowPlaying() {
         MediaController m = cur;
-        if (m == null) return null;
+        if (m == null) { probe("np | cur=null hasAccess=" + hasAccess(app)); return null; }
         try {
             MediaMetadata md = m.getMetadata();
             PlaybackState st = m.getPlaybackState();
@@ -84,6 +109,7 @@ final class Media {
             o.put("title", md == null ? "" : String.valueOf(md.getString(MediaMetadata.METADATA_KEY_TITLE)));
             o.put("artist", md == null ? "" : String.valueOf(md.getString(MediaMetadata.METADATA_KEY_ARTIST)));
             o.put("playing", st != null && st.getState() == PlaybackState.STATE_PLAYING);
+            probe("np | title=" + (o.optString("title", "").length() > 0 ? "yes" : "empty") + " playing=" + o.optBoolean("playing", false));
             return o;
         } catch (Throwable t) { return null; }
     }

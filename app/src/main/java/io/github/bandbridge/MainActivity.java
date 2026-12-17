@@ -123,6 +123,7 @@ public class MainActivity extends Activity {
         super.onResume();
         if (!built) return;
         BandService.ui = () -> h.post(this::refresh);
+        { BandService _s = BandService.instance; if (_s != null) _s.mediaRecheck(); }   /* ★0.1.18 从系统设置开完「通知使用权」回来：重新接一次媒体会话 */
         refresh();
         h.postDelayed(tick, 5000);
     }

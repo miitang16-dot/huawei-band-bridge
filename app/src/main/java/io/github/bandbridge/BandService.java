@@ -87,7 +87,7 @@ public class BandService extends Service {
                 while (LOG.size() > 80) LOG.removeFirst();
             }
             if ("hwinit".equals(kind) || "hwasync".equals(kind) || "hwsleep".equals(kind) || "hwtru".equals(kind) || "hwfile".equals(kind)
-                    || "hwlink".equals(kind) || "hwscan".equals(kind) || "hwauth".equals(kind)) {   /* ★0.1.14 连接/扫描日志也进「复制诊断信息」；★0.1.17 认证（LinkParams / SecurityNegotiation / 失败原因）也要进 —— 不然连上了但认证卡住时诊断里一片空白 ✗ */
+                    || "hwlink".equals(kind) || "hwscan".equals(kind) || "hwauth".equals(kind) || "hwmusic".equals(kind)) {   /* ★0.1.14 连接/扫描；★0.1.17 认证；★0.1.18 音乐页（有没有拿到手机正在放的歌）也进「复制诊断信息」*/
                 synchronized (DIAG) {
                     DIAG.addLast(new java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.ROOT).format(new java.util.Date()) + "  " + kind + " | " + text);
                     while (DIAG.size() > 150) DIAG.removeFirst();
@@ -145,6 +145,9 @@ public class BandService extends Service {
         } catch (Throwable t) { Probe.post("mcp", "start fail | " + t.getMessage()); mcp = null; }
         ping();
     }
+
+    /** ★0.1.18「通知使用权」刚开启 / 界面回来时，让 Media 重新接媒体会话（见 Media.recheck） */
+    void mediaRecheck() { try { if (media != null) media.recheck(); } catch (Throwable ignored) { } }
 
     void stopMcp() { if (mcp != null) mcp.stop(); mcp = null; ping(); }
 
