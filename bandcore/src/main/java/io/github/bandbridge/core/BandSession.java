@@ -96,6 +96,14 @@ public final class BandSession {
     private volatile int phase = PHASE_IDLE;
     private volatile int gen = 0;
     private volatile String lastErr = "", lastStage = "";
+    /* ★0.1.17【认证失败：重试 + 把原因交出来】——
+       她 2026-12-17 的日志：Band 10 连上、服务发现 OK、通知订阅 OK ⇒ ready，然后就没了：
+       phase 停在 2（PHASE_AUTH）。① 认证失败后 phase 留在 PHASE_AUTH ⇒ 界面永远显示
+       「认证中」，看不到任何原因 ✗ ② 失败后既不重试也不收尾 ⇒ 只能她手动断开 ✗
+       ⇒ 失败先自动重试 AUTH_MAX_RETRY 次（重新扫 / 自动连），还不行就把 phase 收回
+         PHASE_IDLE + lastErr（界面 / 通知都会显示原因） */
+    private int authFails = 0;
+    private static final int AUTH_MAX_RETRY = 2;
     private volatile HuaweiLink link;
     private volatile AuthFlow auth;
     private volatile PacketAssembler assembler;
@@ -152,6 +160,7 @@ public final class BandSession {
     public void start() {
         want = true;
         lastErr = "";
+        authFails = 0;
         h.post(() -> {
             if (phase == PHASE_READY && link != null) return;
             Thread w = worker;
@@ -163,6 +172,7 @@ public final class BandSession {
 
     public void stop() {
         want = false;
+        authFails = 0;
         h.post(() -> { h.removeCallbacks(giveupRetry); teardown(); state("off"); });
     }
 
@@ -294,6 +304,26 @@ public final class BandSession {
     private boolean isPaired() { try { return app.getSharedPreferences(PAIR_SP, Context.MODE_PRIVATE).getBoolean("paired", false); } catch (Throwable t) { return false; } }
     private void markPaired() { try { app.getSharedPreferences(PAIR_SP, Context.MODE_PRIVATE).edit().putBoolean("paired", true).apply(); } catch (Throwable ignored) { } }
 
+    /** 认证失败（主线程调用）：先重试 AUTH_MAX_RETRY 次，还不行就回到 IDLE + lastErr。 */
+    private void onAuthFailed(String why) {
+        lastErr = why;
+        try { Probe.post("hwauth", "fail | " + why); } catch (Throwable ignored) { }
+        authFails++;
+        if (authFails <= AUTH_MAX_RETRY) {
+            try { Probe.post("hwauth", "retry " + authFails + "/" + AUTH_MAX_RETRY); } catch (Throwable ignored) { }
+            h.postDelayed(() -> {
+                if (!want) return;
+                teardown();
+                want = true;
+                boot();
+            }, 2500L * authFails);
+            return;
+        }
+        authFails = 0;
+        teardown();
+        state("authfail");
+    }
+
     private void startAuth() {
         if (!want || link == null) return;
         final String addr = link.getAddr();
@@ -317,7 +347,12 @@ public final class BandSession {
                 auth = a;
                 boolean ok = a.run();
                 if (myGen != gen) return;
-                if (!ok) { lastErr = a.getLastError(); phase = PHASE_AUTH; state("authfail"); return; }
+                if (!ok) {
+                    final String why = a.getLastError();
+                    h.post(() -> { if (myGen == gen) onAuthFailed(why); });
+                    return;
+                }
+                authFails = 0;
                 markPaired();
                 phase = PHASE_READY;
                 Probe.post("hwauth", "ok | " + a.getAuthPath());
@@ -332,9 +367,8 @@ public final class BandSession {
                 syncLoop(rr, myGen);
             } catch (Throwable t) {
                 if (myGen != gen) return;
-                lastErr = t.getClass().getSimpleName() + ":" + t.getMessage();
-                phase = PHASE_AUTH;
-                state("authfail");
+                final String why = t.getClass().getSimpleName() + ":" + t.getMessage();
+                h.post(() -> { if (myGen == gen) onAuthFailed(why); });
             }
         }, "bandbridge-worker");
         worker.start();

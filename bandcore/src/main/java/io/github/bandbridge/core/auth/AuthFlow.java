@@ -1203,6 +1203,9 @@ public final class AuthFlow {
         authenticated = false;
         session = null;
         Log.e(TAG, "auth FAILED " + reason, cause);
+        /* ★0.1.17：认证失败的原因也要进诊断（原来只打 Log，没有 logcat 就永远看不到 ✗）
+           ⚠️ 这里只打步骤名 + 异常描述，不含密钥（密钥从来不进异常文案）*/
+        probe("fail | " + reason);
     }
 
     private static String describe(Exception e) {

@@ -87,7 +87,7 @@ public class BandService extends Service {
                 while (LOG.size() > 80) LOG.removeFirst();
             }
             if ("hwinit".equals(kind) || "hwasync".equals(kind) || "hwsleep".equals(kind) || "hwtru".equals(kind) || "hwfile".equals(kind)
-                    || "hwlink".equals(kind) || "hwscan".equals(kind)) {   /* ★0.1.14 连接/扫描日志也进「复制诊断信息」*/
+                    || "hwlink".equals(kind) || "hwscan".equals(kind) || "hwauth".equals(kind)) {   /* ★0.1.14 连接/扫描日志也进「复制诊断信息」；★0.1.17 认证（LinkParams / SecurityNegotiation / 失败原因）也要进 —— 不然连上了但认证卡住时诊断里一片空白 ✗ */
                 synchronized (DIAG) {
                     DIAG.addLast(new java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.ROOT).format(new java.util.Date()) + "  " + kind + " | " + text);
                     while (DIAG.size() > 150) DIAG.removeFirst();

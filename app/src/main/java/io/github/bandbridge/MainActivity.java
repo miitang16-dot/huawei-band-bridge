@@ -888,7 +888,8 @@ public class MainActivity extends Activity {
             long last = bs.samples().lastTs() * 1000L;
             bits.add(last > 0 ? "数据更新到 " + new SimpleDateFormat("M月d日 HH:mm", Locale.ROOT).format(new Date(last)) : "还没有数据，连上后一分钟内会拉第一次");
             if (bs.phase() == BandSession.PHASE_AUTH) bits.add("第一次连接时，手环上可能要点一下确认");
-            if (bs.phase() == BandSession.PHASE_IDLE && !bs.lastError().isEmpty()) bits.add(bs.lastError());
+            /* ★0.1.17：认证失败的原因也要显示（原来只在 IDLE 时显示，而失败后 phase 停在 AUTH ⇒ 永远看不见 ✗）*/
+            if (!bs.lastError().isEmpty()) bits.add(bs.lastError());
             meta = String.join(" · ", bits);
         }
         connMeta.setText(meta);

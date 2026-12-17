@@ -68,7 +68,8 @@
 
 | 版本 | 文件 | 说明 |
 |---|---|---|
-| `0.1.16`（2026-12-12） | [`dist/huawei-band-bridge-0.1.16-debug.apk`](dist/huawei-band-bridge-0.1.16-debug.apk) | **推荐**。定时自动导出：每 6 / 12 / 24 小时导到手机文件夹（给坚果云等同步盘）或 WebDAV，每天一个 CSV，只写有变化的 |
+| `0.1.17`（2026-12-17） | [`dist/huawei-band-bridge-0.1.17-debug.apk`](dist/huawei-band-bridge-0.1.17-debug.apk) | **推荐**。连上但认证卡住时的可排查性：诊断信息里加上认证记录（LinkParams / SecurityNegotiation / 失败原因）；认证失败自动重试 2 次后回到「没连上」并显示原因（不再永远停在「认证中」） |
+| `0.1.16`（2026-12-12） | [`dist/huawei-band-bridge-0.1.16-debug.apk`](dist/huawei-band-bridge-0.1.16-debug.apk) | 定时自动导出：每 6 / 12 / 24 小时导到手机文件夹（给坚果云等同步盘）或 WebDAV，每天一个 CSV，只写有变化的 |
 | `0.1.15`（2026-11-28） | [`dist/huawei-band-bridge-0.1.15-debug.apk`](dist/huawei-band-bridge-0.1.15-debug.apk) | `band_sleep` 补睡眠期间心率 / 血氧（最低和几点、平均、最高）和整晚心率曲线，按每分钟数据算 |
 | `0.1.14`（2026-11-26） | [`dist/huawei-band-bridge-0.1.14-debug.apk`](dist/huawei-band-bridge-0.1.14-debug.apk) | Band 11 诊断版（连接日志带设备名/地址、复制诊断信息含 hwlink、LE transport、nosvc 重试）；心跳逐拍回放动画（真机未验证） |
 | `0.1.13`（2026-11-26） | [`dist/huawei-band-bridge-0.1.13-debug.apk`](dist/huawei-band-bridge-0.1.13-debug.apk) | Band 7 等老款手环的睡眠能同步了（基础睡眠：浅 / 深 / 醒）；回答生理期请求 |
