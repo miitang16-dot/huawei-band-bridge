@@ -87,7 +87,7 @@ Gadgetbridge 的源码是这条路的起点（AGPL-3.0，见 `NOTICE.md`），�
 - [x] 两个 Gradle 模块（`bandcore` 库 + `app`），AGP 8.13.0 / Gradle 8.14.3 / JDK 21，编译通过，
       干净重建产物可复现（见 `RELEASE-0.1.md`）
 - [x] **纯协议层离线自测**：`selftest.ps1` / `selftest.sh`，零依赖（只用 JDK 的 `javac` + `java`，
-      不需要手环 / Android SDK / 网络），327 项检查覆盖 TLV 编解码与边界、CRC16（对照独立实现）、
+      不需要手环 / Android SDK / 网络），338 项检查覆盖 TLV 编解码与边界、CRC16（对照独立实现）、
       帧头 / 长度 / 半包 / 分片重组、`PacketAssembler` 喂包、时间换算、`RriBeats` 的间期→心率与窗口
       以及「丢掉」的两类拆分（sqi=0 / 间期离谱）、`BeatReplay` 的逐拍回放时间表、`Notifications` 的通知报文与约束解析。
       见 `docs/TESTING.md`（也写清了蓝牙链路、认证、加密 KAT 这些都还测不到）

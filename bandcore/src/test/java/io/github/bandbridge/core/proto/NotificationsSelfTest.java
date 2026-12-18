@@ -25,6 +25,7 @@ public final class NotificationsSelfTest {
         groupEmptyContent();
         groupConstraints();
         groupCut();
+        groupAdditionalParams();
     }
 
     private static Notifications.NotificationActionRequest.TextElement el(int type, String text) {
@@ -126,5 +127,48 @@ public final class NotificationsSelfTest {
         T.eq("不超长就原样", "在吗", Notifications.cut("在吗", 10));
         T.eq("超长 ⇒ 截到 max 并加省略号", "1234\u2026", Notifications.cut("1234567890", 5));
         T.eq("max<=1 ⇒ 不截", "1234567890", Notifications.cut("1234567890", 1));
+    }
+
+    /** 0.1.20：Gadgetbridge 必塞的附加字段（缺了手环回成功但不显示） */
+    private static void groupAdditionalParams() throws Exception {
+        T.group("Notifications: AdditionalParams（0x19 key / 0x1a id / 0x1b channel / 0x15 ts / 0x18 replyKey）");
+
+        HuaweiPacket.ParamsProvider pp = new HuaweiPacket.ParamsProvider();
+        Notifications.NotificationActionRequest.AdditionalParams ap =
+                new Notifications.NotificationActionRequest.AdditionalParams();
+        ap.supportsReply = true;          // 位 89
+        ap.supportsTimestamp = true;      // 位 77
+        ap.supportsRepeatedNotify = true; // 位 94
+        ap.supportsRemoveSingle = true;   // 位 120
+        ap.notificationKey = "0|com.tencent.mm|12345||0";
+        ap.notificationId = 12345;
+        ap.channelId = "chat";
+        ap.category = "msg";
+        ap.when = 1700000000000L;
+
+        Notifications.NotificationActionRequest p = new Notifications.NotificationActionRequest(
+                pp, (short) 9, Notifications.NotificationType.generic,
+                new ArrayList<Notifications.NotificationActionRequest.TextElement>(), "com.tencent.mm", ap);
+        HuaweiTLV tlv = p.getTlv();
+        T.eq("0x19 notificationKey", "0|com.tencent.mm|12345||0", tlv.getString(0x19));
+        T.eq("0x1a notificationId", 12345, tlv.getAsInteger(0x1a));
+        T.eq("0x1b channelId", "chat", tlv.getString(0x1b));
+        T.eq("0x12 category", "msg", tlv.getString(0x12));
+        T.yes("0x15 timestamp present (seconds)", tlv.contains(0x15));
+        T.yes("0x18 replyKey present (supportsReply)", tlv.contains(0x18));
+        T.yes("0x32 when present", tlv.contains(0x32));
+
+        /* 全部位都 false（老型号）⇒ 这些字段一个都不该有（GB 的行为） */
+        Notifications.NotificationActionRequest.AdditionalParams none =
+                new Notifications.NotificationActionRequest.AdditionalParams();
+        none.notificationKey = "k"; none.notificationId = 1; none.channelId = "c";
+        none.category = ""; none.replyKey = "";
+        Notifications.NotificationActionRequest q = new Notifications.NotificationActionRequest(
+                pp, (short) 10, Notifications.NotificationType.generic,
+                new ArrayList<Notifications.NotificationActionRequest.TextElement>(), null, none);
+        T.no("no 0x19 when repeatedNotify/removeSingle are false", q.getTlv().contains(0x19));
+        T.no("no 0x15 when supportsTimestamp is false", q.getTlv().contains(0x15));
+        T.no("no 0x18 when supportsReply is false", q.getTlv().contains(0x18));
+        T.no("empty category is not written", q.getTlv().contains(0x12));
     }
 }

@@ -416,6 +416,19 @@ public final class BandSession {
                 DataSync.ConfigCommand.Response cr = (DataSync.ConfigCommand.Response) p;
                 cr.parseTlv();
                 if ("featureManager".equals(cr.srcPackage) && !featDone) { featWanted = true; kick.offer(Boolean.TRUE); }
+            } else if (svc == 0x01 && cmd == 0x38) {                     // 权限检查：GB 只回 permission==1（短信）→ status 0
+                if (p instanceof DeviceConfig.PermissionCheck.PermissionCheckRequest) {
+                    DeviceConfig.PermissionCheck.PermissionCheckRequest rq = (DeviceConfig.PermissionCheck.PermissionCheckRequest) p;
+                    rq.parseTlv();
+                    Probe.post("hwasync", "permcheck perm=" + rq.permission);
+                    if (rq.permission == 1) {
+                        HuaweiPacket r = new DeviceConfig.PermissionCheck.PermissionCheckResponse(
+                                a.getParamsProvider(), rq.permission, (short) 0);
+                        HuaweiLink l = link;
+                        if (l != null) for (byte[] sb : r.serialize()) l.send(sb);
+                        Probe.post("hwasync", "permcheck -> status 0 sent");
+                    }
+                }
             } else if (svc == 0x0f && cmd == 0x04) {                       // weather
                 boolean wants = p.getTlv() != null && p.getTlv().getAsInteger(0x7f, -1) == 0x000186AA;
                 if (wants) { if (System.currentTimeMillis() - wxSentAt > 20000L) { wxWanted = true; kick.offer(Boolean.TRUE); } }
@@ -490,15 +503,35 @@ public final class BandSession {
             rr.sendOnly(new Notifications.NotificationStateRequest(pp, true));
             Probe.post("hwnotif", "state on sent");
         } catch (Throwable t) { Probe.post("hwnotif", "state fail | " + t.getMessage()); }
+        /* 0.1.20 WearMessagePushRequest(0x02/0x08)：手环「消息推送」开关（GB 初始化里也发）*/
+        try {
+            rr.sendOnly(new Notifications.WearMessagePushRequest(pp, false));
+            Probe.post("hwnotif", "wearpush sent");
+        } catch (Throwable t) { Probe.post("hwnotif", "wearpush fail | " + t.getMessage()); }
+        /* 0.1.20 通知相关扩展位：73 replyActions / 74 startCall / 77 timestamp / 89 reply / 94 repeated / 120 removeSingle */
+        try {
+            DeviceInit di = deviceInit;
+            if (di != null && di.expand != null) {
+                Probe.post("hwnotif", "bits:73=" + xbit(di.expand, 73) + " 74=" + xbit(di.expand, 74)
+                        + " 77=" + xbit(di.expand, 77) + " 89=" + xbit(di.expand, 89) + " 94=" + xbit(di.expand, 94)
+                        + " 120=" + xbit(di.expand, 120));
+            }
+        } catch (Throwable ignored) { }
     }
 
     /**
-     * 手机收到一条通知 ⇒ 推到手环（0x02/0x01）。任何线程都能调；没连上 / 还没握手就返回 false。
-     *
-     * @param title 标题（微信里就是联系人 / 群名）  @param sender 发信人（一般是空）
-     * @param text  正文（超长按手环给的约束截断）    @param sourceAppId 来源包名
+     * 手机收到一条通知 ⇒ 推到手环（0x02/0x01）。
+     * 0.1.20 补齐 Gadgetbridge 必塞的字段（Band 10 扩展位 77/89/94/120 都是 true）：
+     *   0x19 notificationKey / 0x1a notificationId / 0x1b channelId、0x15 时间戳、0x18 replyKey、0x32 when。
+     * 缺了这些手环回 0x7f=100000「成功」但不显示。
      */
     public boolean pushNotification(String title, String sender, String text, String sourceAppId) {
+        return pushNotification(title, sender, text, sourceAppId,
+                Notifications.NotificationType.generic, "", "", "", 0, 0L);
+    }
+
+    public boolean pushNotification(String title, String sender, String text, String sourceAppId, byte type,
+                                    String category, String channelId, String notificationKey, int notificationId, long when) {
         try {
             RequestRunner r = runner;
             if (r == null || phase != PHASE_READY) return false;
@@ -517,10 +550,31 @@ public final class BandSession {
                     (byte) Notifications.TextType.text, (byte) 2, b));
             int id = notifMsgId.incrementAndGet();
             if (id > 255) { notifMsgId.set(1); id = 1; }
+
+            byte[] ex = null;
+            DeviceInit di = deviceInit;
+            if (di != null) ex = di.expand;
+            Notifications.NotificationActionRequest.AdditionalParams ap =
+                    new Notifications.NotificationActionRequest.AdditionalParams();
+            ap.supportsReply = xbit(ex, 89);
+            ap.supportsReplyActions = xbit(ex, 73);
+            ap.supportsTimestamp = xbit(ex, 77);
+            ap.supportsRepeatedNotify = xbit(ex, 94);
+            ap.supportsRemoveSingle = xbit(ex, 120);
+            ap.replyKey = "";
+            ap.notificationKey = notificationKey == null ? "" : notificationKey;
+            ap.notificationId = notificationId;
+            ap.channelId = channelId == null ? "" : channelId;
+            ap.category = category == null ? "" : category;
+            ap.address = "";
+            ap.when = when;
+
             Notifications.NotificationActionRequest pk = new Notifications.NotificationActionRequest(
-                    r.params(), (short) id, Notifications.NotificationType.generic, content, sourceAppId, null);
+                    r.params(), (short) id, type, content, sourceAppId, ap);
             r.sendOnly(pk);
-            Probe.post("hwnotif", "sent id=" + id + " len=" + b.length() + (sourceAppId == null ? "" : " app=" + sourceAppId));
+            Probe.post("hwnotif", "sent id=" + id + " len=" + b.length() + " nid=" + notificationId
+                    + " ch=" + ap.channelId + " cat=" + ap.category
+                    + (sourceAppId == null ? "" : " app=" + sourceAppId));
             return true;
         } catch (Throwable e) {
             Probe.post("hwnotif", "send fail | " + e.getClass().getSimpleName() + ":" + e.getMessage());

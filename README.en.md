@@ -128,7 +128,7 @@ $env:ANDROID_HOME='C:\path\to\android-sdk'
 .\selftest.ps1                               # offline protocol self-test, no band or Android SDK needed
 ```
 
-- The offline self-test has **327 checks**: TLV, frames, CRC, slicing, time conversion, RRI conversion, the discard categories, the beat-replay schedule (`BeatReplay`), and the notification packets (`Notifications`).
+- The offline self-test has **338 checks**: TLV, frames, CRC, slicing, time conversion, RRI conversion, the discard categories, the beat-replay schedule (`BeatReplay`), and the notification packets (`Notifications`).
   What it cannot cover is listed in [`docs/TESTING.md`](docs/TESTING.md).
 - CI: `.github/workflows/build.yml` runs the self-test and `assembleDebug` on push and PR.
 

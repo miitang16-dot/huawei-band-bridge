@@ -71,9 +71,18 @@ final class NotifRelay {
             SEEN.put(key, now);
             if (SEEN.size() > 200) SEEN.clear();
 
-            boolean ok = s.session.pushNotification(title, sender, body, pkg);
+            /* ★0.1.20：Gadgetbridge 的 getNotificationKey 口径 "0|包名|id||0" + channelId / category / when
+               （缺了这些手环回「成功」但不显示） */
+            String nKey = sbn.getKey() == null || sbn.getKey().isEmpty()
+                    ? ("0|" + pkg + "|" + sbn.getId() + "||0") : sbn.getKey();
+            String chId = "";
+            try { chId = n.getChannelId() == null ? "" : n.getChannelId(); } catch (Throwable ignored) { }
+            boolean ok = s.session.pushNotification(title, sender, body, pkg,
+                    io.github.bandbridge.core.proto.packets.Notifications.NotificationType.generic,
+                    n.category == null ? "" : n.category, chId, nKey, sbn.getId(), sbn.getPostTime());
             /* 只记包名和字数 —— 不把她的聊天内容写进诊断信息 */
-            Probe.post("hwnotif", (ok ? "push " : "drop ") + pkg + " | t=" + title.length() + " b=" + body.length());
+            Probe.post("hwnotif", (ok ? "push " : "drop ") + pkg + " | t=" + title.length() + " b=" + body.length()
+                    + " ch=" + chId + " id=" + sbn.getId());
         } catch (Throwable ignored) { }
     }
 
