@@ -229,4 +229,4 @@ app/                        参考实现 App（UI + 前台服务 + 手机上的 
 - 分钟数据 / TruSleep / 情绪 / 天气 / 音乐：`bandcore/data/*Sync.java`、`bandcore/proto/packets/`
 - 认证：`bandcore/auth/{AuthFlow,HiChainPakeUtils,AuthState}.java`、`bandcore/proto/HuaweiCrypto.java`
 - 帧：`bandcore/proto/{HuaweiPacket,HuaweiTLV,CheckSums,HuaweiUtil}.java`
-- 离线自测：`bandcore/src/test/` + `selftest.sh`（298 项）
+- 离线自测：`bandcore/src/test/` + `selftest.sh`（327 项）

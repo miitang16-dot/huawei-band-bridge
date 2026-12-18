@@ -53,6 +53,7 @@ The long write-up is in [`docs/reverse-engineering.md`](docs/reverse-engineering
 | Band music page → phone player | Play / pause / previous / next / volume | `[IMPLEMENTED]` |
 | Health page in the app | Banner, six tiles, four chart sections | `[IMPLEMENTED]` (not yet seen on a device) |
 | Data export | JSON plus one CSV per store | `[IMPLEMENTED]` (file writing not yet checked on a device) |
+| Phone notifications → band | Each notification: title / sender / body, truncated to what the band allows | `[IMPLEMENTED]` (not yet checked on a device) |
 | Scheduled auto-export | Every 6 / 12 / 24 h to a phone folder (SAF, for sync apps) or WebDAV (e.g. Jianguoyun); one CSV per day, only changed days rewritten | `[IMPLEMENTED]` (not yet checked on a device) |
 
 **About heartbeat live.** The first two device runs (0.1.1) gave **87 valid beats + 109 discarded samples (196)** in
@@ -127,7 +128,7 @@ $env:ANDROID_HOME='C:\path\to\android-sdk'
 .\selftest.ps1                               # offline protocol self-test, no band or Android SDK needed
 ```
 
-- The offline self-test has **298 checks**: TLV, frames, CRC, slicing, time conversion, RRI conversion, the discard categories, and the beat-replay schedule (`BeatReplay`).
+- The offline self-test has **327 checks**: TLV, frames, CRC, slicing, time conversion, RRI conversion, the discard categories, the beat-replay schedule (`BeatReplay`), and the notification packets (`Notifications`).
   What it cannot cover is listed in [`docs/TESTING.md`](docs/TESTING.md).
 - CI: `.github/workflows/build.yml` runs the self-test and `assembleDebug` on push and PR.
 

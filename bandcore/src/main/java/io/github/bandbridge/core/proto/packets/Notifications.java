@@ -34,6 +34,23 @@ public class Notifications {
             0x00, 0x00, 0x00, 0x02, 0x00, 0x1E
     };
 
+    /**
+     * 文本裁剪（★0.1.19 手机→手环通知用）：换行/制表压成空格、多个空格合一、去掉首尾空白，
+     * 超过 max 就截断 + 省略号。纯字符串处理，不碰 Android API（离线自测能跑）。
+     */
+    public static String cut(String s, int max) {
+        if (s == null) return "";
+        StringBuilder sb = new StringBuilder(s.length());
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            sb.append(c == '\n' || c == '\r' || c == '\t' ? ' ' : c);
+        }
+        String t = sb.toString().trim();
+        while (t.contains("  ")) t = t.replace("  ", " ");
+        if (max <= 1 || t.length() <= max) return t;
+        return t.substring(0, max - 1) + "\u2026";
+    }
+
     public static class NotificationActionRequest extends HuaweiPacket {
         public static final byte id = 0x01;
 

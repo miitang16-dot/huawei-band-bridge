@@ -87,7 +87,7 @@ public class BandService extends Service {
                 while (LOG.size() > 80) LOG.removeFirst();
             }
             if ("hwinit".equals(kind) || "hwasync".equals(kind) || "hwsleep".equals(kind) || "hwtru".equals(kind) || "hwfile".equals(kind)
-                    || "hwlink".equals(kind) || "hwscan".equals(kind) || "hwauth".equals(kind) || "hwmusic".equals(kind)) {   /* ★0.1.14 连接/扫描；★0.1.17 认证；★0.1.18 音乐页（有没有拿到手机正在放的歌）也进「复制诊断信息」*/
+                    || "hwlink".equals(kind) || "hwscan".equals(kind) || "hwauth".equals(kind) || "hwmusic".equals(kind) || "hwnotif".equals(kind)) {   /* ★0.1.19 手机→手环通知 */   /* ★0.1.14 连接/扫描；★0.1.17 认证；★0.1.18 音乐页（有没有拿到手机正在放的歌）也进「复制诊断信息」*/
                 synchronized (DIAG) {
                     DIAG.addLast(new java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.ROOT).format(new java.util.Date()) + "  " + kind + " | " + text);
                     while (DIAG.size() > 150) DIAG.removeFirst();

@@ -87,9 +87,9 @@ Gadgetbridge 的源码是这条路的起点（AGPL-3.0，见 `NOTICE.md`），�
 - [x] 两个 Gradle 模块（`bandcore` 库 + `app`），AGP 8.13.0 / Gradle 8.14.3 / JDK 21，编译通过，
       干净重建产物可复现（见 `RELEASE-0.1.md`）
 - [x] **纯协议层离线自测**：`selftest.ps1` / `selftest.sh`，零依赖（只用 JDK 的 `javac` + `java`，
-      不需要手环 / Android SDK / 网络），298 项检查覆盖 TLV 编解码与边界、CRC16（对照独立实现）、
+      不需要手环 / Android SDK / 网络），327 项检查覆盖 TLV 编解码与边界、CRC16（对照独立实现）、
       帧头 / 长度 / 半包 / 分片重组、`PacketAssembler` 喂包、时间换算、`RriBeats` 的间期→心率与窗口
-      以及「丢掉」的两类拆分（sqi=0 / 间期离谱）、`BeatReplay` 的逐拍回放时间表。
+      以及「丢掉」的两类拆分（sqi=0 / 间期离谱）、`BeatReplay` 的逐拍回放时间表、`Notifications` 的通知报文与约束解析。
       见 `docs/TESTING.md`（也写清了蓝牙链路、认证、加密 KAT 这些都还测不到）
 - [x] GitHub Actions：`.github/workflows/build.yml`，push / PR 时跑自测 + `:app:assembleDebug`，
       APK 作为 artifact 上传。自测 job 在 GitHub 上跑通；构建 job 曾卡在 `setup-android`，0.1.4 改用运行环境自带的 SDK
@@ -132,7 +132,11 @@ Gadgetbridge 的源码是这条路的起点（AGPL-3.0，见 `NOTICE.md`），�
       若干拍，回放上限 4 秒避免越拖越后；App 里是 `PulseView` 的画环 + 心跳点）。卡片上写明
       **「不是『此刻这一拍』」**。验证：`selftest` 新增 32 项（`BeatReplaySelfTest`）全绿、
       `:app:assembleDebug` 通过；**动画的实际观感 / 跟手程度没上真机（未验证）**。
-- [ ] 手机 → 手环通知（`Notifications` 报文类已经搬进来了，但没用起来）
+- [x] **手机 → 手环通知（0.1.19 做了）**：连上后握手一次（`0x02/0x05` 能力 + `0x02/0x02` 约束 +
+      `0x02/0x04` 打开），之后每条通知发 `0x02/0x01`（标题/发信人/正文 + 来源包名，msgId 0..255 自增）；
+      正文按约束截断（拿不到就给 300 字）。`NotifRelay` 过滤常驻/分组摘要/媒体/来电/重复。
+      真机（Band 10）**还没验**。没做：手环回复（`0x02/0x10`）、清通知同步删除（`0x02/0x06`）、
+      上传 App 图标、没连上时的排队
 - [ ] 闹钟 / 找手机 / 久坐提醒
 - [ ] 表盘：不做（风险高，要传文件 + 改固件资源）
 - [ ] OTA 固件升级：不做（弄坏手环的风险不值得）

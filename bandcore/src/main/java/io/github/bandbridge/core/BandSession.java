@@ -26,6 +26,7 @@ import io.github.bandbridge.core.proto.packets.DataSync;
 import io.github.bandbridge.core.proto.packets.DeviceConfig;
 import io.github.bandbridge.core.proto.packets.HuaweiDataSyncCommon;
 import io.github.bandbridge.core.proto.packets.MusicControl;
+import io.github.bandbridge.core.proto.packets.Notifications;
 import io.github.bandbridge.core.transport.HuaweiLink;
 import io.github.bandbridge.core.transport.PacketAssembler;
 import io.github.bandbridge.core.transport.RequestRunner;
@@ -121,6 +122,20 @@ public final class BandSession {
     private volatile long lastTruAt, lastStressAt, lastDictAt, wxSentAt, lastDataAt;
     private volatile String lastMusicSig = "";
 
+    /* ── 手机 → 手环 通知（0x02/0x01）：★0.1.19 ─────────────────────────────────
+       bandcore 里 Notifications.java 早就搬进来了（Gadgetbridge 的报文类），一直没接。
+       做法跟 GB 一样：
+         · 连上后问一次 NotificationCapabilities(0x02/0x05) + NotificationConstraints(0x02/0x02)
+           —— 约束里 contentLength(0x02) 是「正文最多多少字」
+         · 发 NotificationStateRequest(0x02/0x04, true) 告诉手环「通知打开」
+         · pushNotification() ⇒ NotificationActionRequest(0x02/0x01)：
+             msgId(0x01) + 类型(0x02, 0x7F=通用) + 0x03=true + 文本表(0x84/0x8C/0x8D:
+             标题 0x03 / 发信人 0x02 / 正文 0x01) + 来源包名(0x11)
+       ⚠️ 约束解析失败（有的型号少 tag，GB issue #5278）⇒ 用默认 300 字，不影响连手环 */
+    private volatile boolean notifAsked = false;
+    private volatile int notifMaxChars = 300;
+    private final java.util.concurrent.atomic.AtomicInteger notifMsgId = new java.util.concurrent.atomic.AtomicInteger(0);
+
     /* 心跳直播（0x19 逐拍流）：请求 → 同步循环里跑一轮 → 结果留在 hrLiveSnap（结束后也留着） */
     private volatile int wantHrLiveSec;
     private volatile HrLiveSession hrLiveSess;
@@ -149,6 +164,8 @@ public final class BandSession {
     public String sysBond() { HuaweiLink l = link; return (l == null || !isReady()) ? "notready" : l.sysBond(); }
     public String sysUnbond() { HuaweiLink l = link; return l == null ? "nolink" : l.sysUnbond(); }
     public String lastError() { return lastErr; }
+    /** 手环给的「通知正文最多多少字」（没问到就是默认 300）。 */
+    public int notifMaxChars() { return notifMaxChars; }
     public String stage() { return lastStage; }
     public long lastDataAt() { return lastDataAt; }
     public int battery() { DeviceInit d = deviceInit; return d == null ? -1 : d.battery; }
@@ -441,6 +458,76 @@ public final class BandSession {
 
     private void sendPkt(HuaweiPacket pk) { try { RequestRunner r = runner; if (r != null && phase == PHASE_READY) r.sendOnly(pk); } catch (Throwable ignored) { } }
 
+    /* ── 手机 → 手环 通知（0x02）── 连上后在 worker 线程跑一次 ─────────────────── */
+
+    private void notifHandshake(RequestRunner rr) {
+        HuaweiPacket.ParamsProvider pp = rr.params();
+        try {
+            HuaweiPacket caps = rr.call(new Notifications.NotificationCapabilities.Request(pp), 3000L, "notifCaps");
+            caps.parseTlv();
+            int c = (caps instanceof Notifications.NotificationCapabilities.Response)
+                    ? (((Notifications.NotificationCapabilities.Response) caps).capabilities & 0xff) : -1;
+            Probe.post("hwnotif", "caps=" + c);
+        } catch (Throwable t) {
+            Probe.post("hwnotif", "caps fail | " + t.getClass().getSimpleName() + ":" + t.getMessage());
+        }
+        try {
+            HuaweiPacket con = rr.call(new Notifications.NotificationConstraints.Request(pp), 3000L, "notifCons");
+            con.parseTlv();
+            if (con instanceof Notifications.NotificationConstraints.Response) {
+                java.nio.ByteBuffer b = ((Notifications.NotificationConstraints.Response) con).constraints;
+                if (b != null && b.capacity() > Notifications.NotificationConstraintsType.contentLength + 1) {
+                    int len = b.getShort(Notifications.NotificationConstraintsType.contentLength) & 0xffff;
+                    int fmt = b.getShort(Notifications.NotificationConstraintsType.contentFormat) & 0xffff;
+                    if (len > 20 && len < 4000) notifMaxChars = len;
+                    Probe.post("hwnotif", "constraints | len=" + len + " fmt=" + fmt + " -> max=" + notifMaxChars);
+                }
+            }
+        } catch (Throwable t) {
+            Probe.post("hwnotif", "constraints fail | " + t.getClass().getSimpleName() + ":" + t.getMessage());
+        }
+        try {
+            rr.sendOnly(new Notifications.NotificationStateRequest(pp, true));
+            Probe.post("hwnotif", "state on sent");
+        } catch (Throwable t) { Probe.post("hwnotif", "state fail | " + t.getMessage()); }
+    }
+
+    /**
+     * 手机收到一条通知 ⇒ 推到手环（0x02/0x01）。任何线程都能调；没连上 / 还没握手就返回 false。
+     *
+     * @param title 标题（微信里就是联系人 / 群名）  @param sender 发信人（一般是空）
+     * @param text  正文（超长按手环给的约束截断）    @param sourceAppId 来源包名
+     */
+    public boolean pushNotification(String title, String sender, String text, String sourceAppId) {
+        try {
+            RequestRunner r = runner;
+            if (r == null || phase != PHASE_READY) return false;
+            int max = notifMaxChars;
+            String t = Notifications.cut(title, Math.min(max, 64));
+            String s = Notifications.cut(sender, Math.min(max, 64));
+            int bodyMax = Math.max(20, max - 13);                  /* GB: contentLength - 0xD */
+            String b = Notifications.cut(text, bodyMax);
+            if (t.isEmpty() && b.isEmpty()) return false;
+            ArrayList<Notifications.NotificationActionRequest.TextElement> content = new ArrayList<>();
+            content.add(new Notifications.NotificationActionRequest.TextElement(
+                    (byte) Notifications.TextType.title, (byte) 2, t));
+            content.add(new Notifications.NotificationActionRequest.TextElement(
+                    (byte) Notifications.TextType.sender, (byte) 2, s));
+            content.add(new Notifications.NotificationActionRequest.TextElement(
+                    (byte) Notifications.TextType.text, (byte) 2, b));
+            int id = notifMsgId.incrementAndGet();
+            if (id > 255) { notifMsgId.set(1); id = 1; }
+            Notifications.NotificationActionRequest pk = new Notifications.NotificationActionRequest(
+                    r.params(), (short) id, Notifications.NotificationType.generic, content, sourceAppId, null);
+            r.sendOnly(pk);
+            Probe.post("hwnotif", "sent id=" + id + " len=" + b.length() + (sourceAppId == null ? "" : " app=" + sourceAppId));
+            return true;
+        } catch (Throwable e) {
+            Probe.post("hwnotif", "send fail | " + e.getClass().getSimpleName() + ":" + e.getMessage());
+            return false;
+        }
+    }
+
     private void sendMusicInfo(boolean force) {
         try {
             RequestRunner r = runner;
@@ -493,6 +580,7 @@ public final class BandSession {
     private void syncLoop(RequestRunner rr, int myGen) throws InterruptedException {
         kick.clear();
         profileDirty = true; autoStressSent = false; featDone = false; featTries = 0; wxSentAt = 0; lastMusicSig = "";
+        notifAsked = false; notifMaxChars = 300; notifMsgId.set(0);   /* ★0.1.19 手环通知：一条连接只握手一次 */
         final Set<Integer> dictSkip = Collections.synchronizedSet(new HashSet<>());
         while (myGen == gen && phase == PHASE_READY) {
             /* ⓪ 心跳直播（0x19 逐拍流）：她 / MCP 要了一次就这里跑。
@@ -512,6 +600,9 @@ public final class BandSession {
                 if (pf != null) new DeviceInit(rr).sendProfile(pf);
                 profileDirty = false;
             }
+
+            /* ⓪-b 手环通知（0x02）：连接后问一次能力/约束 + 告诉手环「通知开」（★0.1.19） */
+            if (!notifAsked) { notifAsked = true; notifHandshake(rr); if (myGen != gen) return; }
 
             /* ① heart rate / SpO2 / steps / resting HR — one record per minute on the band */
             long last = samples.lastTs();

@@ -61,7 +61,7 @@ public class MainActivity extends Activity {
     private TextView hrPulseTxt;
     private HrLiveSession.Snapshot lastReplaySnap;
     /* features */
-    private TextView calibSub, calibBtn, musicSub, musicBtn, bondSub, bondBtn;
+    private TextView calibSub, calibBtn, musicSub, musicBtn, bondSub, bondBtn, notifySub, notifyBtn;
     private TextView batterySub, batteryBtn;
     private Switch bootSwitch;
     /* MCP */
@@ -309,6 +309,10 @@ public class MainActivity extends Activity {
 
         musicBtn = ui.chipButton("去开启", v -> startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)));
         musicSub = ui.row(g, "手环音乐页", "", musicBtn, null);
+
+        /* ★0.1.19 手机通知 → 手环：跟音乐页共用同一个「通知使用权」 */
+        notifyBtn = ui.chipButton("去开启", v -> startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)));
+        notifySub = ui.row(g, "手机通知", "", notifyBtn, null);
 
         ui.hairline(g);
         LinearLayout wx = new LinearLayout(this);
@@ -832,6 +836,9 @@ public class MainActivity extends Activity {
         boolean music = Media.hasAccess(this);
         musicSub.setText(music ? "手环能切歌，也会显示歌名" : "手环能切歌和暂停。开启通知使用权后还能显示歌名");
         musicBtn.setVisibility(music ? View.GONE : View.VISIBLE);
+        notifySub.setText(music ? "微信、短信、闹钟这类通知会推到手环上（正在播放的音乐、常驻通知不推）"
+                                : "开启通知使用权后，手机的通知也会推到手环上");
+        notifyBtn.setVisibility(music ? View.GONE : View.VISIBLE);
         boolean exempt = KeepAlive.batteryExempt(this);
         batterySub.setText(exempt ? "已允许，系统不会为了省电停掉连接" : "没允许的话，锁屏久了系统可能会停掉连接");
         batteryBtn.setVisibility(exempt ? View.GONE : View.VISIBLE);

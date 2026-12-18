@@ -68,6 +68,7 @@
 
 | 版本 | 文件 | 说明 |
 |---|---|---|
+| `0.1.19`（2026-12-18） | [`dist/huawei-band-bridge-0.1.19-debug.apk`](dist/huawei-band-bridge-0.1.19-debug.apk) | **推荐**。手机通知 → 手环（`0x02/0x01`）；连上后问一次手环的通知能力/约束；过滤常驻/摘要/媒体/来电；`hwnotif` 探针进诊断 |
 | `0.1.18`（2026-12-17） | [`dist/huawei-band-bridge-0.1.18-debug.apk`](dist/huawei-band-bridge-0.1.18-debug.apk) | **推荐**。修「通知使用权开了之后不生效」：权限刚给 / 界面回来会重新接媒体会话；`hwmusic` 探针进诊断 |
 | `0.1.17`（2026-12-17） | [`dist/huawei-band-bridge-0.1.17-debug.apk`](dist/huawei-band-bridge-0.1.17-debug.apk) | 连上但认证卡住时的可排查性：诊断信息里加上认证记录（LinkParams / SecurityNegotiation / 失败原因）；认证失败自动重试 2 次后回到「没连上」并显示原因（不再永远停在「认证中」） |
 | `0.1.16`（2026-12-12） | [`dist/huawei-band-bridge-0.1.16-debug.apk`](dist/huawei-band-bridge-0.1.16-debug.apk) | 定时自动导出：每 6 / 12 / 24 小时导到手机文件夹（给坚果云等同步盘）或 WebDAV，每天一个 CSV，只写有变化的 |
@@ -137,8 +138,8 @@ $env:ANDROID_HOME='C:\path\to\android-sdk'
 .\selftest.ps1                               # 纯协议层离线自测，不需要手环 / Android SDK
 ```
 
-- 离线自测当前 **298 项**，覆盖 TLV / 帧 / CRC / 分片 / 时间换算 / RRI 换算与丢弃分类 /
-  逐拍回放时间表（`BeatReplay`）；
+- 离线自测当前 **327 项**，覆盖 TLV / 帧 / CRC / 分片 / 时间换算 / RRI 换算与丢弃分类 /
+  逐拍回放时间表（`BeatReplay`）/ 通知报文（`Notifications`）；
   测不到什么见 [`docs/TESTING.md`](docs/TESTING.md)。
 - CI：`.github/workflows/build.yml`（push / PR 跑自测 + `assembleDebug`）。自测 job 在 GitHub 上跑通了；
   构建 job 之前卡在安装 Android SDK 那一步，0.1.4 改成用运行环境自带的 SDK。

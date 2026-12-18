@@ -2,6 +2,7 @@ import io.github.bandbridge.core.proto.CheckSumsSelfTest;
 import io.github.bandbridge.core.proto.HuaweiPacketFrameSelfTest;
 import io.github.bandbridge.core.proto.HuaweiUtilSelfTest;
 import io.github.bandbridge.core.proto.LegacySleepNightsSelfTest;
+import io.github.bandbridge.core.proto.NotificationsSelfTest;
 import io.github.bandbridge.core.proto.TlvSelfTest;
 import io.github.bandbridge.core.proto.hr.BeatReplaySelfTest;
 import io.github.bandbridge.core.proto.hr.RriBeatsSelfTest;
@@ -33,6 +34,7 @@ public final class SelfTestRunner {
         RriBeatsSelfTest.run();
         BeatReplaySelfTest.run();
         LegacySleepNightsSelfTest.run();
+        NotificationsSelfTest.run();
 
         System.exit(T.summary());
     }
