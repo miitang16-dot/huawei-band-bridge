@@ -20,6 +20,29 @@ public final class HealthPacketsSelfTest {
         groupAlarms();
         groupRemove();
         groupHrZoneConfig();
+        groupDailyAlerts();
+    }
+
+    /** ★0.1.25 日常高/低心率提醒：0x07/0x1d + 0x07/0x22（最新 Gadgetbridge SetHeartRateHighAlert/LowAlert 同款） */
+    private static void groupDailyAlerts() throws Exception {
+        T.group("HighHeartRateAlert (0x07/0x1d) / LowHeartRateAlert (0x07/0x22)：日常心率提醒");
+        HuaweiPacket.ParamsProvider pp = new HuaweiPacket.ParamsProvider();
+        io.github.bandbridge.core.proto.packets.FitnessData.HighHeartRateAlert.Request hi =
+                new io.github.bandbridge.core.proto.packets.FitnessData.HighHeartRateAlert.Request(pp, true, (byte) 120);
+        T.eq("high svc 0x07", (byte) 0x07, hi.serviceId);
+        T.eq("high cmd 0x1d", (byte) 0x1d, hi.commandId);
+        T.eq("high 0x01 enabled=true", Boolean.TRUE, hi.getTlv().getBoolean(0x01));
+        T.eq("high 0x02 threshold=120", 120, hi.getTlv().getAsInteger(0x02));
+        T.yes("high isEncrypted", hi.isEncrypted);
+        io.github.bandbridge.core.proto.packets.FitnessData.HighHeartRateAlert.Request off =
+                new io.github.bandbridge.core.proto.packets.FitnessData.HighHeartRateAlert.Request(pp, false, (byte) 120);
+        T.eq("high off 0x01=false", Boolean.FALSE, off.getTlv().getBoolean(0x01));
+        T.no("high off omits 0x02", off.getTlv().contains(0x02));
+        io.github.bandbridge.core.proto.packets.FitnessData.LowHeartRateAlert.Request lo =
+                new io.github.bandbridge.core.proto.packets.FitnessData.LowHeartRateAlert.Request(pp, true, (byte) 50);
+        T.eq("low cmd 0x22", (byte) 0x22, lo.commandId);
+        T.eq("low 0x01 enabled=true", Boolean.TRUE, lo.getTlv().getBoolean(0x01));
+        T.eq("low 0x02 threshold=50", 50, lo.getTlv().getAsInteger(0x02));
     }
 
     /** ★0.1.24 高心率提醒改用 Gadgetbridge 的 HeartRateZoneConfigPacket（0x07/0x13、0x07/0x21） */

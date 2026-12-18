@@ -3,7 +3,7 @@
 **让 AI 直接读你的华为手环。不用华为运动健康，不用华为账号，数据不上任何云。**
 *Let your AI read your Huawei band directly: no Huawei Health app, no Huawei ID, no cloud.*（[English](README.en.md)）
 
-> 🧪 **测试版**（当前 0.1.24）。协议核心在一台 HUAWEI Band 10 上跑通了，App 和 MCP 服务还在逐项上真机验证。
+> 🧪 **测试版**（当前 0.1.25）。协议核心在一台 HUAWEI Band 10 上跑通了，App 和 MCP 服务还在逐项上真机验证。
 > 下面每一项都标了证据等级，没在真机上验过的不会写成「已验证」。
 
 <img src="docs/screenshots/main-heart-rate.jpg" width="320" alt="手环桥 0.1.1 主界面：连接状态和心跳直播的逐拍读数">
@@ -68,7 +68,8 @@
 
 | 版本 | 文件 | 说明 |
 |---|---|---|
-| `0.1.24`（2026-12-18） | [`dist/huawei-band-bridge-0.1.24-debug.apk`](dist/huawei-band-bridge-0.1.24-debug.apk) | **推荐**。高心率提醒「没反应」：之前发的 `0x07/0x1d HighHeartRateAlert` 手环不认（Gadgetbridge 从没用过它）；改用 Gadgetbridge 真正在用的心率区间/警告配置 `0x07/0x21`（扩展，或 `0x13` 简易），发 `0x08` 开关 + `0x09` 阈值 + 五档区间阈值。详见 [`RELEASE-0.1.24.md`](RELEASE-0.1.24.md) |
+| `0.1.25`（2026-12-18） | [`dist/huawei-band-bridge-0.1.25-debug.apk`](dist/huawei-band-bridge-0.1.25-debug.apk) | **推荐**。高心率提醒改回 `0x07/0x1d`（日常「心率过高提醒」，最新 Gadgetbridge `SetHeartRateHighAlert` 同款）；0.1.24 改成的 `0x07/0x21` 是**运动中**的心率上限配置，平时不锻炼所以永远不会响 —— 更正。阈值按手环只认的档位：高 100–150、低 40–50；说明里写清触发条件（非活动 30 分钟后持续 10 分钟超过才震）。详见 [`RELEASE-0.1.25.md`](RELEASE-0.1.25.md) |
+| `0.1.24`（2026-12-18） | [`dist/huawei-band-bridge-0.1.24-debug.apk`](dist/huawei-band-bridge-0.1.24-debug.apk) | 高心率提醒改用 `0x07/0x21` 心率区间/警告配置（**这条是错的**：只在锻炼中生效；请用 0.1.25）。详见 [`RELEASE-0.1.24.md`](RELEASE-0.1.24.md) |
 | `0.1.23`（2026-12-18） | [`dist/huawei-band-bridge-0.1.23-debug.apk`](dist/huawei-band-bridge-0.1.23-debug.apk) | 心率区间文案改清楚：`203` 是「按年龄估算的最大心率上限（220−年龄）」，不是测到的心跳（实测最高另写）；共统计 137 分钟 = 有心率记录的分钟数；五档边界改成不重叠（0–101 / 102–121 / 122–142 / 143–162 / 163+）。详见 [`RELEASE-0.1.23.md`](RELEASE-0.1.23.md) |
 | `0.1.22`（2026-12-18） | [`dist/huawei-band-bridge-0.1.22-debug.apk`](dist/huawei-band-bridge-0.1.22-debug.apk) | 健康页照华为运动健康补齐（10 天日期、心率/血氧滑动时间轴、睡眠详情 + 7 晚对比、心率区间、步数目标 + 7 天柱、压力情绪 7/30 天趋势）；手环设置加找手机（手机响铃+震动）/ 闹钟（0x08）/ 久坐提醒 / 步数目标 / 高低温心率提醒；通知移除同步（0x02/0x06）。详见 [`RELEASE-0.1.22.md`](RELEASE-0.1.22.md) |
 | `0.1.21`（2026-12-18） | [`dist/huawei-band-bridge-0.1.21-debug.apk`](dist/huawei-band-bridge-0.1.21-debug.apk) | 通知「回成功但不亮」→ 连上时清掉手环的勿扰计划（`0x01/0x0B` + `0x01/0x0C`，Gadgetbridge 每次初始化都发） |

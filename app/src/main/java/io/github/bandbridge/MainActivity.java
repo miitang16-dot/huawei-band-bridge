@@ -467,7 +467,7 @@ public class MainActivity extends Activity {
 
         /* 高 / 低心率提醒（T10）*/
         c.addView(ui.text("高 / 低心率提醒", 15, ui.t.ink, Ui.MEDIUM));
-        TextView hrHint = ui.meta("手环当前的开关读不到，只负责发过去。阈值填次/分（比如高 120、低 50）。");
+        TextView hrHint = ui.meta("手环当前的开关读不到，只负责发过去。阈值：高 100–150、低 40–50（手环只认这几档）。这是日常提醒：手环要先非活动/睡着约 30 分钟，心率再持续 10 分钟以上超过阈值才震一下——不是一超过就响（运动中的心率上限提醒是另一条，这里不发）。");
         hrHint.setPadding(0, ui.dp(3), 0, ui.dp(8));
         c.addView(hrHint);
         hiSwitch = new Switch(this);
@@ -544,7 +544,7 @@ public class MainActivity extends Activity {
         try {
             int hi = Integer.parseInt(hiBpm.getText().toString().trim());
             int lo = Integer.parseInt(loBpm.getText().toString().trim());
-            if (hi < 60 || hi > 220 || lo < 30 || lo > 120) { toast("高心率填 60–220、低心率填 30–120"); return; }
+            if (hi < 100 || hi > 150 || lo < 40 || lo > 50) { toast("高心率填 100–150、低心率填 40–50（手环只认这几档）"); return; }
             boolean hOn = hiSwitch.isChecked(), lOn = loSwitch.isChecked();
             s.session.setHighHrAlert(hOn, hi);
             s.session.setLowHrAlert(lOn, lo);

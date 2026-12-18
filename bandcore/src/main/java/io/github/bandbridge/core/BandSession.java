@@ -731,53 +731,35 @@ public final class BandSession {
     }
 
     /**
-     * ★0.1.24 高心率提醒：改发 0x07/0x13（或 0x21 扩展）心率区间/警告配置 —— 照 Gadgetbridge
-     *   HeartRateZoneConfigPacket。0.1.22/0.1.23 发的 0x07/0x1d HighHeartRateAlert 用户反馈「没反应」
-     *   （GB 也没用过 0x1d；GB 初始化时真正发的是 0x13/0x21，0x08 开关 + 0x09 阈值）。
-     *   年龄用资料里的生日算（算不出来用 30 岁，探针里写明 default）；阈值夹在 60..219。
+     * ★0.1.25 高心率提醒（日常「心率过高提醒」）——
+     *   命令就是 0x07/0x1d HighHeartRateAlert（0x01 enabled + 0x02 阈值），
+     *   最新 Gadgetbridge 的 SetHeartRateHighAlert 也发这一条（我们 0.1.24 误改成 0x07/0x21
+     *   心率区间/运动上限配置——那条只在锻炼中才有效，所以平时怎么都不会响）。
+     *   手环只认 100–150 这六档（华为运动健康里也是这六档）；超出范围会被夹住。
+     *   ⚠️ 触发条件（华为手环 10 官方说明）：非活动/睡眠状态先待约 30 分钟，
+     *      心率再【持续 10 分钟以上】高于阈值，手环才震动一次并弹「心率过高」——
+     *      不是超过阈值就立刻响；睡眠中检测到睡着了还不震动。
+     *   自动心率测量（0x07/0x17）在 DeviceInit.enableMonitoring() 连上时已打开。
      */
     public boolean setHighHrAlert(boolean enabled, int bpm) {
         if (phase != PHASE_READY) return false;
-        final int th = Math.max(60, Math.min(219, bpm));
+        final int th = Math.max(100, Math.min(150, bpm));
         jobs.offer(rr -> {
-            int age = 30;
-            boolean ageDefault = true;
-            try {
-                DeviceInit.Profile pf = hooks.profile();
-                if (pf != null && pf.year > 1900) {
-                    java.util.Calendar c = java.util.Calendar.getInstance();
-                    age = c.get(java.util.Calendar.YEAR) - pf.year;
-                    if (c.get(java.util.Calendar.MONTH) + 1 < pf.month
-                            || (c.get(java.util.Calendar.MONTH) + 1 == pf.month && c.get(java.util.Calendar.DAY_OF_MONTH) < pf.day)) age--;
-                    if (age > 0 && age < 130) ageDefault = false;
-                    else age = 30;
-                }
-            } catch (Throwable ignored) { }
-            DeviceInit di = deviceInit;
-            boolean ext = di != null && di.supports(FitnessData.id, FitnessData.HeartRateZoneConfigPacket.id_extended);
-            boolean simple = di != null && di.supports(FitnessData.id, FitnessData.HeartRateZoneConfigPacket.id_simple);
-            if (ext || simple) {
-                byte cmd = ext ? FitnessData.HeartRateZoneConfigPacket.id_extended : FitnessData.HeartRateZoneConfigPacket.id_simple;
-                rr.sendOnly(new FitnessData.HeartRateZoneConfigPacket.Request(rr.params(), cmd, enabled, th, age));
-                Probe.post("hwfitness", "highHrAlert zoneCfg cmd=0x" + Integer.toHexString(cmd & 0xff)
-                        + " enabled=" + enabled + " limit=" + th + " age=" + age + (ageDefault ? "(default)" : ""));
-            } else {
-                /* 老/别的型号既没有 0x13 也没有 0x21：退回旧类（没验证过，至少探针能看出来）*/
-                rr.sendOnly(new FitnessData.HighHeartRateAlert.Request(rr.params(), enabled, (byte) (th & 0xff)));
-                Probe.post("hwfitness", "highHrAlert old 0x1d (no 0x13/0x21) enabled=" + enabled + " limit=" + th);
-            }
+            rr.sendOnly(new FitnessData.HighHeartRateAlert.Request(rr.params(), enabled, (byte) (th & 0xff)));
+            Probe.post("hwfitness", "highHrAlert 0x1d enabled=" + enabled + " bpm=" + th
+                    + " (日常心率过高提醒：非活动30分钟后持续10分钟超过才震)");
         });
         kick.offer(Boolean.TRUE);
         return true;
     }
 
-    /** 低心率提醒（0x07/0x22；isEncrypted=true）：开关 + 阈值 bpm。 */
+    /** 低心率提醒（0x07/0x22；isEncrypted=true）：开关 + 阈值（手环只认 40 / 45 / 50）。 */
     public boolean setLowHrAlert(boolean enabled, int bpm) {
         if (phase != PHASE_READY) return false;
-        final int th = Math.max(30, Math.min(120, bpm));
+        final int th = Math.max(40, Math.min(50, bpm));
         jobs.offer(rr -> {
             rr.sendOnly(new FitnessData.LowHeartRateAlert.Request(rr.params(), enabled, (byte) (th & 0xff)));
-            Probe.post("hwfitness", "lowHrAlert enabled=" + enabled + " bpm=" + th);
+            Probe.post("hwfitness", "lowHrAlert 0x22 enabled=" + enabled + " bpm=" + th);
         });
         kick.offer(Boolean.TRUE);
         return true;

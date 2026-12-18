@@ -580,14 +580,13 @@ public class FitnessData {
     }
 
     /**
-     * ★0.1.24 心率区间 + 高心率提醒（0x07/0x13 简易 / 0x07/0x21 扩展）——
+     * 心率区间 + 运动心率上限提醒配置（0x07/0x13 简易 / 0x07/0x21 扩展）——
      *   照 Gadgetbridge {@code FitnessData.HeartRateZoneConfigPacket} / {@code HeartRateZonesConfig} 搬的。
-     *   为什么换这条（0.1.23 之前发的 0x07/0x1d HighHeartRateAlert 用户反馈「没反应」）：
-     *     · Gadgetbridge 初始化时给手环发的是 0x07/0x13（或 0x21），里面
-     *       0x08 = 心率警告开关、0x09 = 警告阈值（bpm），外加 5 档心率区间阈值；
-     *     · 0x1d / 0x22 两个类虽然在手环命令表里（Band 10 支持），但 Gadgetbridge 从来没用过它们，
-     *       一直没手环对它有任何反应的证据；0x13/0x21 是 GB 真在用、能配手环高心率警告的那条。
-     *   TLV: 0x81{ 0x08 开关, 0x09 警告阈值,
+     *   ⚠️ 这是【运动中的】心率上限预警 + 心率区间设置（只在锻炼中才检查）；
+     *      日常的「心率过高/过低提醒」走 {@link HighHeartRateAlert}（0x07/0x1d）/
+     *      {@link LowHeartRateAlert}（0x07/0x22）——0.1.24 误把日常提醒改成发这条，
+     *      平时不锻炼所以永远不会响；0.1.25 已改回 0x1d/0x22。这个类先留着以后做运动上限用。
+     *   TLV: 0x81{ 0x08 警告开关, 0x09 警告阈值,
      *             0x02–0x06 五档阈值（max 的 50/60/70/80/90%）, 0x07 & 0x0b 最大心率,
      *             扩展还带 0x0a 计算方式(0=MHR), 0x0c 静息心率(60), 0x0d–0x11 HRR 五档 }。
      *   默认加密（isEncrypted = true）。
