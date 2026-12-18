@@ -1,5 +1,6 @@
 package io.github.bandbridge.core.proto;
 
+import io.github.bandbridge.core.proto.packets.DeviceConfig;
 import io.github.bandbridge.core.proto.packets.Notifications;
 import io.github.bandbridge.core.testing.T;
 
@@ -26,6 +27,7 @@ public final class NotificationsSelfTest {
         groupConstraints();
         groupCut();
         groupAdditionalParams();
+        groupDnd();
     }
 
     private static Notifications.NotificationActionRequest.TextElement el(int type, String text) {
@@ -170,5 +172,30 @@ public final class NotificationsSelfTest {
         T.no("no 0x15 when supportsTimestamp is false", q.getTlv().contains(0x15));
         T.no("no 0x18 when supportsReply is false", q.getTlv().contains(0x18));
         T.no("empty category is not written", q.getTlv().contains(0x12));
+    }
+
+    /** 0.1.21：关掉手环的勿扰计划（GB 每次初始化都发 DndDelete + DndAdd(enable=false)，我们之前没发） */
+    private static void groupDnd() throws Exception {
+        T.group("DND 清计划 (0x01/0x0B 删 / 0x01/0x0C 加 off)");
+
+        HuaweiPacket.ParamsProvider pp = new HuaweiPacket.ParamsProvider();
+
+        DeviceConfig.DndDeleteRequest del = new DeviceConfig.DndDeleteRequest(pp);
+        T.eq("DndDelete svc", (byte) 0x01, del.serviceId);
+        T.eq("DndDelete cmd", (byte) 0x0B, del.commandId);
+        T.eq("DndDelete 0x81{0x02=1}", (byte) 0x01, del.getTlv().getObject(0x81).getByte(0x02));
+
+        DeviceConfig.DndAddRequest add = new DeviceConfig.DndAddRequest(
+                pp, false, new byte[]{0x00, 0x00}, new byte[]{23, 59}, 0x7F, 0, false);
+        T.eq("DndAdd svc", (byte) 0x01, add.serviceId);
+        T.eq("DndAdd cmd", (byte) 0x0C, add.commandId);
+        HuaweiTLV inner = add.getTlv().getObject(0x81);
+        T.eq("0x02 = 1", (byte) 0x01, inner.getByte(0x02));
+        T.eq("0x03 dndEnable = false", (byte) 0x00, inner.getByte(0x03));
+        T.eq("0x04 = 0", (byte) 0x00, inner.getByte(0x04));
+        T.bytes("0x05 start 00:00", new byte[]{0x00, 0x00}, inner.getBytes(0x05));
+        T.bytes("0x06 end 23:59", new byte[]{23, 59}, inner.getBytes(0x06));
+        T.eq("0x07 cycle 0x7F", (byte) 0x7F, inner.getByte(0x07));
+        T.no("0x08 不在（allowDndLiftWrist=false）", inner.contains(0x08));
     }
 }

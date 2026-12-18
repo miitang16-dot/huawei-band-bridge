@@ -499,6 +499,8 @@ public final class BandSession {
         } catch (Throwable t) {
             Probe.post("hwnotif", "constraints fail | " + t.getClass().getSimpleName() + ":" + t.getMessage());
         }
+        /* ★3.697 先把手环的勿扰计划清掉（GB 每次 init 都做，我们之前没做）*/
+        clearDnd();
         try {
             rr.sendOnly(new Notifications.NotificationStateRequest(pp, true));
             Probe.post("hwnotif", "state on sent");
@@ -580,6 +582,28 @@ public final class BandSession {
             Probe.post("hwnotif", "send fail | " + e.getClass().getSimpleName() + ":" + e.getMessage());
             return false;
         }
+    }
+
+    /**
+     * ★3.697 关掉手环上的「勿扰 / 睡眠」计划 —— 照 Gadgetbridge 的初始化做法：
+     *   GB 每次连上都会发 DndDeleteRequest(0x01/0x0B) + DndAddRequest(0x01/0x0C, dndEnable=false)。
+     * 我们之前从来没发过 ⇒ 手环里还留着华为运动健康设的勿扰计划 ⇒ 通知「收下了（回成功）但不出声不亮屏」
+     *   —— 正好对上 3.692~3.696 的现象（四种类型都不亮、手环每次都回 186a0 成功）。
+     * start=00:00 / end=23:59 / cycle=0x7F（周一到周日都勾）都是 GB 的默认值。
+     */
+    public boolean clearDnd() {
+        RequestRunner r = runner;
+        if (r == null || phase != PHASE_READY) return false;
+        try {
+            r.sendOnly(new DeviceConfig.DndDeleteRequest(r.params()));
+            Probe.post("hwnotif", "dnd delete sent");
+        } catch (Throwable t) { Probe.post("hwnotif", "dnd delete fail | " + t.getMessage()); }
+        try {
+            r.sendOnly(new DeviceConfig.DndAddRequest(r.params(), false,
+                    new byte[]{0x00, 0x00}, new byte[]{23, 59}, 0x7F, 0, false));
+            Probe.post("hwnotif", "dnd add(off) sent");
+        } catch (Throwable t) { Probe.post("hwnotif", "dnd add fail | " + t.getMessage()); }
+        return true;
     }
 
     private void sendMusicInfo(boolean force) {

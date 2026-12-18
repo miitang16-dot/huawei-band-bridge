@@ -1,7 +1,7 @@
 # 测试 · Testing
 
 > 这份文档说明：**哪些代码不需要手环就能验证、怎么跑、测不到什么**。
-> 状态：`selftest` 在本机（Windows / PowerShell 5.1 + JDK 21）跑过，**338 项全过**；
+> 状态：`selftest` 在本机（Windows / PowerShell 5.1 + JDK 21）跑过，**350 项全过**；
 > GitHub Actions 上的实跑见文末「CI」一节，**未在 GitHub 上实跑验证**。
 
 ## 为什么是「零依赖自测」而不是 JUnit
@@ -41,7 +41,7 @@ export JAVA_HOME=/path/to/jdk-21
   ok   parsed equals original
   ...
 ------------------------------------------------------------
-PASS  338/338 checks
+PASS  350/350 checks
 ------------------------------------------------------------
 ```
 
@@ -67,7 +67,7 @@ PASS  338/338 checks
 | `BeatReplay`（逐拍回放的时间表） | 一包 RRI → 相对时刻 `offsetsMs`（第 i 拍用第 i 个间期；负/0 间期时刻不倒退）；每拍心率 `bpmPerPulse`（非法间期给 0）；`capNewest` 只留最近若干拍（700 ms × 14 在 4 秒上限下留 6 拍、回放总时长 ≤ 上限、至少留最新一拍、上限 ≤ 0 原样返回）；三者串起来的排程单调递增、offsets 与 bpms 长度一致 |
 | `Notifications`（手机 → 手环通知，★0.1.19） | `NotificationActionRequest`（`0x02/0x01`）的结构：msgId `0x01` / 类型 `0x02`=`0x7F` / `0x03`=true / 文本表 `0x84→0x8C→0x8D`（标题 `0x03`、发信人 `0x02`、正文 `0x01`，编码 `0x0F`=2，空文本不带 `0x10`）/ 来源包名 `0x11`；空文本表 ⇒ 改走 `0x04`（无 `0x84`、无 `0x11`）；能 `serialize()` 出帧（首字节 `0x5A`）；`NotificationConstraints.Response` 解析手搓 TLV（`0x81→0x82→0x90→0x91`，`0x12` 类型号 → `0x14` 长度；contentFormat=2 / contentLength=256 / contentSignSupport=1），**缺 `0x12` 的型号抛 `ParseException`**（GB issue #5278，调用方 catch 住退回默认 300 字）；`Notifications.cut()` 的裁剪 / 空白归一 / 省略号 |
 
-合计 **338 项检查**。
+合计 **350 项检查**。
 
 ### 两处「钉住现有行为」的地方（不是 bug 修复）
 
