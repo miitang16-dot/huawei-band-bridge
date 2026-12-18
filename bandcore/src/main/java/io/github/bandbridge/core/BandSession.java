@@ -730,13 +730,42 @@ public final class BandSession {
         return true;
     }
 
-    /** 高心率提醒（0x07/0x1d；isEncrypted=true）：开关 + 阈值 bpm。 */
+    /**
+     * ★0.1.24 高心率提醒：改发 0x07/0x13（或 0x21 扩展）心率区间/警告配置 —— 照 Gadgetbridge
+     *   HeartRateZoneConfigPacket。0.1.22/0.1.23 发的 0x07/0x1d HighHeartRateAlert 用户反馈「没反应」
+     *   （GB 也没用过 0x1d；GB 初始化时真正发的是 0x13/0x21，0x08 开关 + 0x09 阈值）。
+     *   年龄用资料里的生日算（算不出来用 30 岁，探针里写明 default）；阈值夹在 60..219。
+     */
     public boolean setHighHrAlert(boolean enabled, int bpm) {
         if (phase != PHASE_READY) return false;
-        final int th = Math.max(60, Math.min(220, bpm));
+        final int th = Math.max(60, Math.min(219, bpm));
         jobs.offer(rr -> {
-            rr.sendOnly(new FitnessData.HighHeartRateAlert.Request(rr.params(), enabled, (byte) (th & 0xff)));
-            Probe.post("hwfitness", "highHrAlert enabled=" + enabled + " bpm=" + th);
+            int age = 30;
+            boolean ageDefault = true;
+            try {
+                DeviceInit.Profile pf = hooks.profile();
+                if (pf != null && pf.year > 1900) {
+                    java.util.Calendar c = java.util.Calendar.getInstance();
+                    age = c.get(java.util.Calendar.YEAR) - pf.year;
+                    if (c.get(java.util.Calendar.MONTH) + 1 < pf.month
+                            || (c.get(java.util.Calendar.MONTH) + 1 == pf.month && c.get(java.util.Calendar.DAY_OF_MONTH) < pf.day)) age--;
+                    if (age > 0 && age < 130) ageDefault = false;
+                    else age = 30;
+                }
+            } catch (Throwable ignored) { }
+            DeviceInit di = deviceInit;
+            boolean ext = di != null && di.supports(FitnessData.id, FitnessData.HeartRateZoneConfigPacket.id_extended);
+            boolean simple = di != null && di.supports(FitnessData.id, FitnessData.HeartRateZoneConfigPacket.id_simple);
+            if (ext || simple) {
+                byte cmd = ext ? FitnessData.HeartRateZoneConfigPacket.id_extended : FitnessData.HeartRateZoneConfigPacket.id_simple;
+                rr.sendOnly(new FitnessData.HeartRateZoneConfigPacket.Request(rr.params(), cmd, enabled, th, age));
+                Probe.post("hwfitness", "highHrAlert zoneCfg cmd=0x" + Integer.toHexString(cmd & 0xff)
+                        + " enabled=" + enabled + " limit=" + th + " age=" + age + (ageDefault ? "(default)" : ""));
+            } else {
+                /* 老/别的型号既没有 0x13 也没有 0x21：退回旧类（没验证过，至少探针能看出来）*/
+                rr.sendOnly(new FitnessData.HighHeartRateAlert.Request(rr.params(), enabled, (byte) (th & 0xff)));
+                Probe.post("hwfitness", "highHrAlert old 0x1d (no 0x13/0x21) enabled=" + enabled + " limit=" + th);
+            }
         });
         kick.offer(Boolean.TRUE);
         return true;

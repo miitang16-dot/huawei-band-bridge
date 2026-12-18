@@ -19,6 +19,43 @@ public final class HealthPacketsSelfTest {
         groupFindPhone();
         groupAlarms();
         groupRemove();
+        groupHrZoneConfig();
+    }
+
+    /** ★0.1.24 高心率提醒改用 Gadgetbridge 的 HeartRateZoneConfigPacket（0x07/0x13、0x07/0x21） */
+    private static void groupHrZoneConfig() throws Exception {
+        T.group("HeartRateZoneConfigPacket (0x07/0x13、0x07/0x21)：高心率警告开关 0x08 + 阈值 0x09");
+        HuaweiPacket.ParamsProvider pp = new HuaweiPacket.ParamsProvider();
+        io.github.bandbridge.core.proto.packets.FitnessData.HeartRateZoneConfigPacket.Request ext =
+                new io.github.bandbridge.core.proto.packets.FitnessData.HeartRateZoneConfigPacket.Request(
+                        pp, io.github.bandbridge.core.proto.packets.FitnessData.HeartRateZoneConfigPacket.id_extended,
+                        true, 120, 17);
+        T.eq("svc 0x07", (byte) 0x07, ext.serviceId);
+        T.eq("cmd 0x21 extended", (byte) 0x21, ext.commandId);
+        HuaweiTLV sub = ext.getTlv().getObject(0x81);
+        T.eq("0x08 warningEnable = true", Boolean.TRUE, sub.getBoolean(0x08));
+        T.eq("0x09 warningHrLimit = 120", 120, sub.getAsInteger(0x09));
+        T.eq("0x07 maxHr = 203 (220-17)", 203, sub.getAsInteger(0x07));
+        T.eq("0x0b maxHr = 203", 203, sub.getAsInteger(0x0b));
+        T.eq("0x02 warmUp = 102", 102, sub.getAsInteger(0x02));
+        T.eq("0x03 fatBurning = 122", 122, sub.getAsInteger(0x03));
+        T.eq("0x04 aerobic = 142", 142, sub.getAsInteger(0x04));
+        T.eq("0x05 anaerobic = 162", 162, sub.getAsInteger(0x05));
+        T.eq("0x06 extreme = 183", 183, sub.getAsInteger(0x06));
+        T.yes("extended carries 0x0d..0x11 HRR", sub.contains(0x0d) && sub.contains(0x11));
+        T.eq("0x0a calculateMethod = 0", 0, sub.getAsInteger(0x0a));
+        T.eq("0x0c restHr = 60", 60, sub.getAsInteger(0x0c));
+
+        io.github.bandbridge.core.proto.packets.FitnessData.HeartRateZoneConfigPacket.Request sim =
+                new io.github.bandbridge.core.proto.packets.FitnessData.HeartRateZoneConfigPacket.Request(
+                        pp, io.github.bandbridge.core.proto.packets.FitnessData.HeartRateZoneConfigPacket.id_simple,
+                        false, 130, 30);
+        T.eq("cmd 0x13 simple", (byte) 0x13, sim.commandId);
+        HuaweiTLV s2 = sim.getTlv().getObject(0x81);
+        T.eq("simple 0x08 = false", Boolean.FALSE, s2.getBoolean(0x08));
+        T.eq("simple 0x09 = 130", 130, s2.getAsInteger(0x09));
+        T.eq("simple maxHr = 190 (220-30)", 190, s2.getAsInteger(0x07));
+        T.no("simple has no HRR 0x0d", s2.contains(0x0d));
     }
 
     private static void groupFindPhone() throws Exception {

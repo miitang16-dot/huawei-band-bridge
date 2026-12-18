@@ -579,6 +579,74 @@ public class FitnessData {
         }
     }
 
+    /**
+     * ★0.1.24 心率区间 + 高心率提醒（0x07/0x13 简易 / 0x07/0x21 扩展）——
+     *   照 Gadgetbridge {@code FitnessData.HeartRateZoneConfigPacket} / {@code HeartRateZonesConfig} 搬的。
+     *   为什么换这条（0.1.23 之前发的 0x07/0x1d HighHeartRateAlert 用户反馈「没反应」）：
+     *     · Gadgetbridge 初始化时给手环发的是 0x07/0x13（或 0x21），里面
+     *       0x08 = 心率警告开关、0x09 = 警告阈值（bpm），外加 5 档心率区间阈值；
+     *     · 0x1d / 0x22 两个类虽然在手环命令表里（Band 10 支持），但 Gadgetbridge 从来没用过它们，
+     *       一直没手环对它有任何反应的证据；0x13/0x21 是 GB 真在用、能配手环高心率警告的那条。
+     *   TLV: 0x81{ 0x08 开关, 0x09 警告阈值,
+     *             0x02–0x06 五档阈值（max 的 50/60/70/80/90%）, 0x07 & 0x0b 最大心率,
+     *             扩展还带 0x0a 计算方式(0=MHR), 0x0c 静息心率(60), 0x0d–0x11 HRR 五档 }。
+     *   默认加密（isEncrypted = true）。
+     */
+    public static class HeartRateZoneConfigPacket {
+        public static final byte id_simple = 0x13;
+        public static final byte id_extended = 0x21;
+
+        public static class Request extends HuaweiPacket {
+            public Request(ParamsProvider paramsProvider, byte id, boolean warningEnable, int warningHrLimit, int age) {
+                super(paramsProvider);
+
+                this.serviceId = FitnessData.id;
+                this.commandId = id;
+
+                int w = Math.max(120, Math.min(220, 220 - age));
+                int rest = 60;
+                int warmUp = Math.round(w * 50f / 100f);
+                int fatBurning = Math.round(w * 60f / 100f);
+                int aerobic = Math.round(w * 70f / 100f);
+                int anaerobic = Math.round(w * 80f / 100f);
+                int extreme = Math.round(w * 90f / 100f);
+                int calc = w - rest;
+                int hrrBasicAerobic = Math.round(calc * 59f / 100f) + rest;
+                int hrrAdvancedAerobic = Math.round(calc * 74f / 100f) + rest;
+                int hrrLactate = Math.round(calc * 84f / 100f) + rest;
+                int hrrBasicAnaerobic = Math.round(calc * 88f / 100f) + rest;
+                int hrrAdvancedAnaerobic = Math.round(calc * 95f / 100f) + rest;
+
+                HuaweiTLV subTlv = new HuaweiTLV().put(0x08, warningEnable);
+                if (warningHrLimit > 0 && w > 0 && warmUp > 0 && fatBurning > 0 && aerobic > 0
+                        && anaerobic > 0 && extreme > 0) {
+                    subTlv
+                            .put(0x09, (byte) warningHrLimit)
+                            .put(0x02, (byte) warmUp)
+                            .put(0x03, (byte) fatBurning)
+                            .put(0x04, (byte) aerobic)
+                            .put(0x05, (byte) anaerobic)
+                            .put(0x06, (byte) extreme)
+                            .put(0x07, (byte) w)
+                            .put(0x0b, (byte) w);
+                }
+                if (id == id_extended) {
+                    subTlv
+                            .put(0x0d, (byte) hrrBasicAerobic)
+                            .put(0x0e, (byte) hrrAdvancedAerobic)
+                            .put(0x0f, (byte) hrrLactate)
+                            .put(0x10, (byte) hrrBasicAnaerobic)
+                            .put(0x11, (byte) hrrAdvancedAnaerobic)
+                            .put(0x0a, (byte) 0)
+                            .put(0x0c, (byte) rest);
+                }
+                this.tlv = new HuaweiTLV().put(0x81, subTlv);
+                this.isEncrypted = true;
+                this.complete = true;
+            }
+        }
+    }
+
     public static class TruSleep {
         public static final byte id = 0x16;
 
