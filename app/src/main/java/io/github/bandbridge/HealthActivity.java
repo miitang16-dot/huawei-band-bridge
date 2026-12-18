@@ -837,7 +837,12 @@ public class HealthActivity extends Activity {
         TextView head = tv("心率区间", 13, ink, true);
         head.setPadding(0, dp(2), 0, dp(4));
         hrZoneWrap.addView(head);
-        hrZoneWrap.addView(tv(d.profileAge + " 岁 · 最大心率 " + d.hrMaxHr + " · 共 " + d.hrZoneTotal + " 分钟", 11.5f, sub, false));
+        hrZoneWrap.addView(tv(d.profileAge + " 岁 · 按年龄估算上限 " + d.hrMaxHr + " 次/分（220 − 年龄）· 共统计 " + d.hrZoneTotal + " 分钟", 11.5f, sub, false));
+        TextView hrZoneHint = tv(d.hrMaxHr + " 是按年龄算的理论最大心率，不是你测到的心跳（这一天实测最高 "
+                + (d.hrCount > 0 ? d.hrMax + " 次/分" : "还没有") + "）。下面「静息」档 = 低于这个上限 50% 的时间。", 10.5f, sub, false);
+        hrZoneHint.setLineSpacing(0, 1.35f);
+        hrZoneHint.setPadding(0, dp(3), 0, 0);
+        hrZoneWrap.addView(hrZoneHint);
         LinearLayout zbar = new LinearLayout(this);
         zbar.setOrientation(LinearLayout.HORIZONTAL);
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(-1, dp(8));
@@ -868,8 +873,8 @@ public class HealthActivity extends Activity {
             TextView name = tv(HealthData.ZONE_NAMES[z], 12, ink, on);
             name.setPadding(dp(6), 0, 0, 0);
             r.addView(name, new LinearLayout.LayoutParams(dp(34), -2));
-            int loBpm = Math.round(d.hrMaxHr * HealthData.ZONE_LO[z]);
-            int hiBpm = HealthData.ZONE_HI[z] >= 1f ? 0 : Math.round(d.hrMaxHr * HealthData.ZONE_HI[z]);
+            int loBpm = HealthData.ZONE_LO[z] <= 0f ? 0 : (int) Math.ceil(d.hrMaxHr * HealthData.ZONE_LO[z]);
+            int hiBpm = HealthData.ZONE_HI[z] >= 1f ? 0 : Math.max(0, (int) Math.ceil(d.hrMaxHr * HealthData.ZONE_HI[z]) - 1);
             TextView rng = tv(hiBpm > 0 ? (loBpm + "–" + hiBpm) : (loBpm + "+"), 11, sub, false);
             r.addView(rng, new LinearLayout.LayoutParams(0, -2, 1f));
             r.addView(tv(min + " 分", 12, ink, true));
