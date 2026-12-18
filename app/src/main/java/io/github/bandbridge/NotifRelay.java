@@ -86,6 +86,34 @@ final class NotifRelay {
         } catch (Throwable ignored) { }
     }
 
+    /** ★0.1.22 T11：手机上清掉通知 ⇒ 手环上也收掉（0x02/0x06，跟推送同一套过滤 / key 口径）。 */
+    static void onRemoved(Context c, StatusBarNotification sbn) {
+        try {
+            if (sbn == null) return;
+            BandService s = BandService.instance;
+            if (s == null || s.session == null || !s.session.isReady()) return;
+            String pkg = sbn.getPackageName() == null ? "" : sbn.getPackageName();
+            if (pkg.isEmpty() || SELF.equals(pkg) || pkg.startsWith("com.android.systemui")) return;
+            Notification n = sbn.getNotification();
+            if (n == null || n.extras == null) return;
+            int flags = n.flags;
+            if ((flags & Notification.FLAG_ONGOING_EVENT) != 0) return;
+            if ((flags & Notification.FLAG_GROUP_SUMMARY) != 0) return;
+            if ((flags & Notification.FLAG_FOREGROUND_SERVICE) != 0) return;
+            if (Notification.CATEGORY_CALL.equals(n.category)) return;
+            if (Notification.CATEGORY_TRANSPORT.equals(n.category)) return;
+            if (Notification.CATEGORY_SERVICE.equals(n.category)) return;
+            if (n.extras.containsKey("android.mediaSession")) return;
+            String nKey = sbn.getKey() == null || sbn.getKey().isEmpty()
+                    ? ("0|" + pkg + "|" + sbn.getId() + "||0") : sbn.getKey();
+            String chId = "";
+            try { chId = n.getChannelId() == null ? "" : n.getChannelId(); } catch (Throwable ignored) { }
+            s.session.removeNotification(
+                    io.github.bandbridge.core.proto.packets.Notifications.NotificationType.generic,
+                    pkg, nKey, sbn.getId(), chId, n.category == null ? "" : n.category);
+        } catch (Throwable ignored) { }
+    }
+
     private static String str(Bundle ex, String key) {
         try {
             CharSequence cs = ex.getCharSequence(key);

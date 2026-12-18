@@ -24,6 +24,7 @@ import android.widget.Toast;
 
 import io.github.bandbridge.core.BandSession;
 import io.github.bandbridge.core.data.HrLiveSession;
+import io.github.bandbridge.core.proto.packets.Alarms;
 import io.github.bandbridge.core.proto.hr.BeatReplay;
 
 import org.json.JSONObject;
@@ -64,6 +65,14 @@ public class MainActivity extends Activity {
     private TextView calibSub, calibBtn, musicSub, musicBtn, bondSub, bondBtn, notifySub, notifyBtn;
     private TextView batterySub, batteryBtn;
     private Switch bootSwitch;
+    /* ★0.1.22 手环设置：找手机提示 / 闹钟 / 久坐提醒 / 步数目标 / 高低心率提醒 */
+    private TextView alarmStatus;
+    private LinearLayout alarmRows;
+    private long lastAlarmsAt = -1;
+    private Switch arSwitch, hiSwitch, loSwitch;
+    private EditText arInterval, arStart, arEnd, goalField, hiBpm, loBpm;
+    private final int[] arMask = { 0x7F };
+    private final TextView[] arDayBtns = new TextView[7];
     /* MCP */
     private Switch mcpSwitch;
     private TextView mcpPill, mcpAddr, mcpToken, mcpTokenBtn;
@@ -104,6 +113,7 @@ public class MainActivity extends Activity {
         buildHealthLink(col);
         buildHrLive(col);
         buildFeatures(col);
+        buildBandSettings(col);
         buildKeepAlive(col);
         buildMcp(col);
         buildProfile(col);
@@ -338,6 +348,272 @@ public class MainActivity extends Activity {
         line.addView(save, slp);
         wx.addView(line);
         g.addView(wx);
+    }
+
+    /* ══ ★0.1.22 手环设置（清单 T7–T10）══════════════════════════════════════════════
+       找手机的提示 / 读并开关手环闹钟 / 久坐提醒 / 步数目标 / 高低温心率提醒。
+       ⚠️ 久坐提醒、步数目标、心率提醒、手环闹钟的「当前状态」读不到（或闹钟要读一次列表），
+          这里只负责发出去；发完看手环上的反应，不假装成功。 */
+    private void buildBandSettings(LinearLayout col) {
+        ui.section(col, "手环设置（发到手环）");
+        LinearLayout c = ui.card(col);
+        SharedPreferences sp = getSharedPreferences(BandService.SP, MODE_PRIVATE);
+
+        /* 找手机（T7）：手环按 → 手机响，不用在手机上点 */
+        c.addView(ui.text("找手机", 15, ui.t.ink, Ui.MEDIUM));
+        TextView fp = ui.meta("在手环上打开「找手机」→ 这台手机响铃 + 震动（最长 30 秒自动停）；手环再按一下就停。用系统来电铃声，静音 / 勿扰跟着手机走。");
+        fp.setPadding(0, ui.dp(3), 0, 0);
+        c.addView(fp);
+
+        gap(c, 16);
+
+        /* 闹钟（T8）：读列表 + 单条开关 */
+        c.addView(ui.text("手环闹钟", 15, ui.t.ink, Ui.MEDIUM));
+        TextView aHint = ui.meta("读出手环上的闹钟；点一下开关那一条，会把整张列表发回手环。手环认得才行（先读取看看）。");
+        aHint.setPadding(0, ui.dp(3), 0, ui.dp(8));
+        c.addView(aHint);
+        LinearLayout arow = new LinearLayout(this);
+        arow.setGravity(Gravity.CENTER_VERTICAL);
+        alarmStatus = ui.meta("还没读取");
+        arow.addView(alarmStatus, new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView readBtn = ui.chipButton("读取闹钟", v -> {
+            BandService s = BandService.instance;
+            if (s == null || s.session == null || !s.session.isReady()) { toast("手环还没连上"); return; }
+            BandService.alarms = null;
+            BandService.alarmsAt = 0;
+            lastAlarmsAt = -1;
+            alarmStatus.setText("正在读…");
+            if (!s.session.requestAlarms()) toast("手环还没连上");
+        });
+        arow.addView(readBtn);
+        c.addView(arow);
+        alarmRows = new LinearLayout(this);
+        alarmRows.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams alrp = new LinearLayout.LayoutParams(-1, -2);
+        alrp.topMargin = ui.dp(6);
+        c.addView(alarmRows, alrp);
+        renderAlarms();
+        gap(c, 16);
+
+        /* 久坐提醒（T9）：开关 / 间隔 / 起止 / 星期掩码 */
+        c.addView(ui.text("久坐提醒", 15, ui.t.ink, Ui.MEDIUM));
+        TextView arHint = ui.meta("手环当前的开关读不到，只负责把下面这组发过去；发完看手环反应。");
+        arHint.setPadding(0, ui.dp(3), 0, ui.dp(8));
+        c.addView(arHint);
+        arSwitch = new Switch(this);
+        arSwitch.setText("开启久坐提醒");
+        arSwitch.setTextColor(ui.t.ink);
+        arSwitch.setChecked(sp.getBoolean("ar_on", false));
+        c.addView(arSwitch);
+        arMask[0] = sp.getInt("ar_mask", 0x7F) & 0x7F;
+
+        GridLayout grid = new GridLayout(this);
+        grid.setColumnCount(3);
+        String[] arLabs = { "间隔（分钟）", "开始", "结束" };
+        String[] arHints = { "60", "08:00", "22:00" };
+        String[] arVals = { String.valueOf(sp.getInt("ar_interval", 60)), sp.getString("ar_start", "08:00"), sp.getString("ar_end", "22:00") };
+        int[] arTypes = { InputType.TYPE_CLASS_NUMBER,
+                InputType.TYPE_CLASS_DATETIME | InputType.TYPE_DATETIME_VARIATION_TIME,
+                InputType.TYPE_CLASS_DATETIME | InputType.TYPE_DATETIME_VARIATION_TIME };
+        EditText[] arFields = new EditText[3];
+        for (int i = 0; i < 3; i++) {
+            LinearLayout cell = new LinearLayout(this);
+            cell.setOrientation(LinearLayout.VERTICAL);
+            GridLayout.LayoutParams glp = new GridLayout.LayoutParams(GridLayout.spec(0), GridLayout.spec(i, 1f));
+            glp.width = 0;
+            glp.topMargin = ui.dp(8);
+            if (i > 0) glp.leftMargin = ui.dp(8);
+            grid.addView(cell, glp);
+            arFields[i] = ui.field(cell, arLabs[i], arHints[i], arVals[i], arTypes[i]);
+        }
+        arInterval = arFields[0]; arStart = arFields[1]; arEnd = arFields[2];
+        c.addView(grid, new LinearLayout.LayoutParams(-1, -2));
+
+        LinearLayout dayRow = new LinearLayout(this);
+        dayRow.setOrientation(LinearLayout.HORIZONTAL);
+        String[] dayLabs = { "一", "二", "三", "四", "五", "六", "日" };
+        int[] dayBits = { 1, 2, 4, 8, 16, 32, 64 };
+        LinearLayout.LayoutParams drp = new LinearLayout.LayoutParams(-1, -2);
+        drp.topMargin = ui.dp(8);
+        for (int i = 0; i < 7; i++) {
+            final int bi = i;
+            TextView b = ui.text(dayLabs[i], 13, ui.t.ink, Ui.MEDIUM);
+            b.setGravity(Gravity.CENTER);
+            b.setPadding(0, ui.dp(7), 0, ui.dp(7));
+            b.setOnClickListener(v -> {
+                arMask[0] ^= dayBits[bi];
+                paintArDays(dayBits);
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -2, 1f);
+            if (i > 0) lp.leftMargin = ui.dp(4);
+            dayRow.addView(b, lp);
+            arDayBtns[i] = b;
+        }
+        c.addView(dayRow, drp);
+        paintArDays(dayBits);
+        addSettingsBtn(c, "发到↗手环（久坐提醒）", v -> sendActivityReminder());
+
+        gap(c, 16);
+
+        /* 步数目标（T9）*/
+        c.addView(ui.text("步数目标", 15, ui.t.ink, Ui.MEDIUM));
+        TextView sgHint = ui.meta("跟健康页的「目标」线用同一个数（默认 8,000）。");
+        sgHint.setPadding(0, ui.dp(3), 0, ui.dp(4));
+        c.addView(sgHint);
+        goalField = ui.field(c, "每天走多少步", "8000", String.valueOf(BandService.stepGoal(this)), InputType.TYPE_CLASS_NUMBER);
+        addSettingsBtn(c, "发到↗手环（步数目标）", v -> sendStepGoal());
+
+        gap(c, 16);
+
+        /* 高 / 低心率提醒（T10）*/
+        c.addView(ui.text("高 / 低心率提醒", 15, ui.t.ink, Ui.MEDIUM));
+        TextView hrHint = ui.meta("手环当前的开关读不到，只负责发过去。阈值填次/分（比如高 120、低 50）。");
+        hrHint.setPadding(0, ui.dp(3), 0, ui.dp(8));
+        c.addView(hrHint);
+        hiSwitch = new Switch(this);
+        hiSwitch.setText("高心率提醒");
+        hiSwitch.setTextColor(ui.t.ink);
+        hiSwitch.setChecked(sp.getBoolean("hi_on", false));
+        c.addView(hiSwitch);
+        hiBpm = ui.field(c, "高心率阈值（次/分）", "120", String.valueOf(sp.getInt("hi_bpm", 120)), InputType.TYPE_CLASS_NUMBER);
+        loSwitch = new Switch(this);
+        loSwitch.setText("低心率提醒");
+        loSwitch.setTextColor(ui.t.ink);
+        loSwitch.setChecked(sp.getBoolean("lo_on", false));
+        loSwitch.setPadding(0, ui.dp(8), 0, 0);
+        c.addView(loSwitch);
+        loBpm = ui.field(c, "低心率阈值（次/分）", "50", String.valueOf(sp.getInt("lo_bpm", 50)), InputType.TYPE_CLASS_NUMBER);
+        addSettingsBtn(c, "发到↗手环（心率提醒）", v -> sendHrAlerts());
+    }
+
+    private void gap(LinearLayout c, int h) {
+        View v = new View(this);
+        c.addView(v, new LinearLayout.LayoutParams(-1, ui.dp(h)));
+    }
+
+    private void addSettingsBtn(LinearLayout c, String label, View.OnClickListener l) {
+        TextView b = ui.tonal(label, l);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
+        lp.topMargin = ui.dp(10);
+        c.addView(b, lp);
+    }
+
+    private void paintArDays(int[] bits) {
+        for (int i = 0; i < 7; i++) {
+            boolean on = (arMask[0] & bits[i]) != 0;
+            arDayBtns[i].setTextColor(on ? ui.t.onAccent : ui.t.sub);
+            arDayBtns[i].setBackground(ui.round(on ? ui.t.accent : ui.t.surface2, 10));
+        }
+    }
+
+    private void sendActivityReminder() {
+        BandService s = BandService.instance;
+        if (s == null || s.session == null || !s.session.isReady()) { toast("手环还没连上"); return; }
+        try {
+            int iv = Integer.parseInt(arInterval.getText().toString().trim());
+            int[] st = parseHHmm(arStart.getText().toString().trim());
+            int[] en = parseHHmm(arEnd.getText().toString().trim());
+            if (st == null || en == null) { toast("时间写成 08:00 这样"); return; }
+            if (iv < 15 || iv > 240) { toast("间隔填 15–240 分钟"); return; }
+            boolean on = arSwitch.isChecked();
+            if (!s.session.setActivityReminder(on, iv, st[0], st[1], en[0], en[1], arMask[0])) { toast("手环还没连上"); return; }
+            getSharedPreferences(BandService.SP, MODE_PRIVATE).edit()
+                    .putBoolean("ar_on", on).putInt("ar_interval", iv)
+                    .putString("ar_start", arStart.getText().toString().trim())
+                    .putString("ar_end", arEnd.getText().toString().trim())
+                    .putInt("ar_mask", arMask[0]).apply();
+            toast("久坐提醒已发到手环，看手环反应");
+        } catch (Throwable t) { toast("间隔要填数字（分钟）"); }
+    }
+
+    private void sendStepGoal() {
+        BandService s = BandService.instance;
+        if (s == null || s.session == null || !s.session.isReady()) { toast("手环还没连上"); return; }
+        try {
+            int g = Integer.parseInt(goalField.getText().toString().trim());
+            if (g < 1000 || g > 100000) { toast("步数目标填 1000–100000"); return; }
+            if (!s.session.setStepGoal(g)) { toast("手环还没连上"); return; }
+            getSharedPreferences(BandService.SP, MODE_PRIVATE).edit().putInt("step_goal", g).apply();
+            toast("步数目标已发到手环，看手环反应");
+        } catch (Throwable t) { toast("步数目标要填数字"); }
+    }
+
+    private void sendHrAlerts() {
+        BandService s = BandService.instance;
+        if (s == null || s.session == null || !s.session.isReady()) { toast("手环还没连上"); return; }
+        try {
+            int hi = Integer.parseInt(hiBpm.getText().toString().trim());
+            int lo = Integer.parseInt(loBpm.getText().toString().trim());
+            if (hi < 60 || hi > 220 || lo < 30 || lo > 120) { toast("高心率填 60–220、低心率填 30–120"); return; }
+            boolean hOn = hiSwitch.isChecked(), lOn = loSwitch.isChecked();
+            s.session.setHighHrAlert(hOn, hi);
+            s.session.setLowHrAlert(lOn, lo);
+            getSharedPreferences(BandService.SP, MODE_PRIVATE).edit()
+                    .putBoolean("hi_on", hOn).putInt("hi_bpm", hi)
+                    .putBoolean("lo_on", lOn).putInt("lo_bpm", lo).apply();
+            toast("心率提醒已发到手环，看手环反应");
+        } catch (Throwable t) { toast("阈值要填数字（次/分）"); }
+    }
+
+    private static int[] parseHHmm(String s) {
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("^(\\d{1,2}):(\\d{2})$").matcher(s == null ? "" : s.trim());
+        if (!m.find()) return null;
+        int hh = Integer.parseInt(m.group(1)), mm = Integer.parseInt(m.group(2));
+        if (hh < 0 || hh > 23 || mm < 0 || mm > 59) return null;
+        return new int[]{ hh, mm };
+    }
+
+    private void renderAlarms() {
+        if (alarmRows == null) return;
+        List<Alarms.EventAlarm> list = BandService.alarms;
+        alarmRows.removeAllViews();
+        if (alarmStatus != null) {
+            if (list == null) alarmStatus.setText(BandService.alarmsAt == 0 ? "还没读取" : "没读到");
+            else if (list.isEmpty()) alarmStatus.setText("手环上没有闹钟");
+            else alarmStatus.setText("手环上有 " + list.size() + " 条");
+        }
+        if (list == null) return;
+        for (final Alarms.EventAlarm a : list) {
+            if (a == null) continue;
+            LinearLayout r = new LinearLayout(this);
+            r.setGravity(Gravity.CENTER_VERTICAL);
+            r.setPadding(0, ui.dp(3), 0, ui.dp(3));
+            int hh = a.startHour < 0 ? 0 : (a.startHour & 0xFF);
+            int mm = a.startMinute < 0 ? 0 : (a.startMinute & 0xFF);
+            String time = String.format(Locale.ROOT, "%02d:%02d", hh, mm);
+            String name = a.name == null || a.name.isEmpty() ? "" : "  " + a.name;
+            TextView tv = ui.body(time + "  " + repeatText(a.repeat) + "  " + (a.status ? "开着" : "关着") + name);
+            r.addView(tv, new LinearLayout.LayoutParams(0, -2, 1f));
+            r.addView(ui.chipButton(a.status ? "关掉" : "打开", v -> toggleAlarm(a)));
+            alarmRows.addView(r, new LinearLayout.LayoutParams(-1, -2));
+        }
+    }
+
+    private String repeatText(byte repeat) {
+        int m = repeat & 0xFF;
+        if (m == 0) return "只响一次";
+        if (m == 0x7F) return "每天";
+        String[] n = { "一", "二", "三", "四", "五", "六", "日" };
+        int[] b = { 1, 2, 4, 8, 16, 32, 64 };
+        StringBuilder sb = new StringBuilder("周");
+        for (int i = 0; i < 7; i++) if ((m & b[i]) != 0) sb.append(n[i]);
+        return sb.toString();
+    }
+
+    private void toggleAlarm(Alarms.EventAlarm a) {
+        BandService s = BandService.instance;
+        if (s == null || s.session == null || !s.session.isReady()) { toast("手环还没连上"); return; }
+        List<Alarms.EventAlarm> cur = BandService.alarms;
+        if (cur == null) return;
+        List<Alarms.EventAlarm> next = new ArrayList<>();
+        for (Alarms.EventAlarm x : cur) {
+            if (x.index == a.index) next.add(new Alarms.EventAlarm(x.index, !x.status, x.startHour, x.startMinute, x.repeat, x.name));
+            else next.add(new Alarms.EventAlarm(x.index, x.status, x.startHour, x.startMinute, x.repeat, x.name));
+        }
+        BandService.alarms = next;
+        s.session.saveAlarms(next);
+        renderAlarms();
+        toast("已把改好的闹钟列表发给手环，看手环上那条变了没");
     }
 
     private void buildKeepAlive(LinearLayout col) {
@@ -865,6 +1141,7 @@ public class MainActivity extends Activity {
             for (int i = 0; i < Math.min(40, lines.size()); i++) { if (i > 0) lg.append('\n'); lg.append(lines.get(i)); }
             logView.setText(lg.length() == 0 ? "还没有日志" : lg);
         }
+        if (BandService.alarmsAt != lastAlarmsAt) { lastAlarmsAt = BandService.alarmsAt; renderAlarms(); }
     }
 
     private void renderConnection(BandService s, BandSession bs) {

@@ -1,0 +1,108 @@
+package io.github.bandbridge.core.proto;
+
+import io.github.bandbridge.core.proto.packets.Alarms;
+import io.github.bandbridge.core.proto.packets.FindPhone;
+import io.github.bandbridge.core.proto.packets.Notifications;
+import io.github.bandbridge.core.testing.T;
+
+import java.util.List;
+
+/**
+ * ★0.1.22 清单 T7–T11 的新报文：找手机（0x0b）、闹钟（0x08）、通知移除（0x02/0x06）。
+ * 报文结构照 Gadgetbridge（FindPhone.java / Alarms.java / Notifications.java）。
+ */
+public final class HealthPacketsSelfTest {
+
+    private HealthPacketsSelfTest() {}
+
+    public static void run() throws Exception {
+        groupFindPhone();
+        groupAlarms();
+        groupRemove();
+    }
+
+    private static void groupFindPhone() throws Exception {
+        T.group("FindPhone (0x0b)：找手机不加密 / StopRequest 0x01=2");
+
+        HuaweiPacket.ParamsProvider pp = new HuaweiPacket.ParamsProvider();
+
+        FindPhone.Response r = new FindPhone.Response(pp);
+        T.eq("svc 0x0b", (byte) 0x0b, r.serviceId);
+        T.eq("cmd 0x01", (byte) 0x01, r.commandId);
+        T.no("isEncrypted = false", r.isEncrypted);
+        r.setTlv(new HuaweiTLV().put(0x01, true));
+        r.parseTlv();
+        T.yes("start=true parsed", r.start);
+
+        FindPhone.Response stopped = new FindPhone.Response(pp);
+        stopped.setTlv(new HuaweiTLV().put(0x01, false));
+        stopped.parseTlv();
+        T.no("start=false parsed", stopped.start);
+
+        FindPhone.Response missing = new FindPhone.Response(pp);
+        missing.setTlv(new HuaweiTLV());
+        missing.parseTlv();
+        T.no("missing 0x01 defaults to false", missing.start);
+
+        FindPhone.StopRequest stop = new FindPhone.StopRequest(pp);
+        T.eq("StopRequest svc", (byte) 0x0b, stop.serviceId);
+        T.eq("StopRequest cmd", (byte) 0x02, stop.commandId);
+        T.eq("StopRequest 0x01 = 2", (byte) 2, stop.getTlv().getByte(0x01));
+    }
+
+    private static void groupAlarms() throws Exception {
+        T.group("Alarms (0x08)：写闹钟 / 读列表应答");
+
+        HuaweiPacket.ParamsProvider pp = new HuaweiPacket.ParamsProvider();
+        pp.setTransactionsCrypted(false);
+
+        Alarms.EventAlarmsRequest req = new Alarms.EventAlarmsRequest(pp);
+        req.addEventAlarm(new Alarms.EventAlarm((byte) 1, true, (byte) 7, (byte) 30, (byte) 0x1F, "起床"));
+        req.setEncryption(false);
+        req.setSliced(false);
+        List<byte[]> slices = req.serialize();
+        T.yes("serialize returns slices", slices != null && !slices.isEmpty());
+        T.eq("svc 0x08", (byte) 0x08, req.serviceId);
+        T.eq("cmd 0x01", (byte) 0x01, req.commandId);
+        HuaweiTLV alarm = req.getTlv().getObject(0x81).getObjects(0x82).get(0);
+        T.eq("index 0x03 = 1", (byte) 1, alarm.getByte(0x03));
+        T.eq("status 0x04 = true", Boolean.TRUE, alarm.getBoolean(0x04));
+        T.eq("time 0x05 = 07:30", (short) ((7 << 8) | 30), alarm.getShort(0x05));
+        T.eq("repeat 0x06 = 0x1F", (byte) 0x1F, alarm.getByte(0x06));
+        T.eq("name 0x07", "起床", alarm.getString(0x07));
+
+        /* 读列表应答：0x81{0x82{alarm}} */
+        HuaweiTLV outer = new HuaweiTLV().put(0x81, new HuaweiTLV().put(0x82,
+                new HuaweiTLV().put(0x03, (byte) 2).put(0x04, false)
+                        .put(0x05, (short) ((22 << 8) | 15)).put(0x06, (byte) 0x7F).put(0x07, "睡午觉")));
+        Alarms.EventAlarmsList.Response resp = new Alarms.EventAlarmsList.Response(pp);
+        resp.setTlv(outer);
+        resp.parseTlv();
+        T.eq("list size", 1, resp.eventAlarms.size());
+        Alarms.EventAlarm a = resp.eventAlarms.get(0);
+        T.eq("parsed index", (byte) 2, a.index);
+        T.no("parsed status false", a.status);
+        T.eq("parsed hour", (byte) 22, a.startHour);
+        T.eq("parsed minute", (byte) 15, a.startMinute);
+        T.eq("parsed repeat", (byte) 0x7F, a.repeat);
+        T.eq("parsed name", "睡午觉", a.name);
+    }
+
+    private static void groupRemove() throws Exception {
+        T.group("NotificationRemoveAction (0x02/0x06)");
+
+        HuaweiPacket.ParamsProvider pp = new HuaweiPacket.ParamsProvider();
+        Notifications.NotificationRemoveAction rm = new Notifications.NotificationRemoveAction(
+                pp, Notifications.NotificationType.generic, "com.tencent.mm",
+                "0|com.tencent.mm|12345||0", 12345, "chat", "msg");
+        T.eq("svc 0x02", (byte) 0x02, rm.serviceId);
+        T.eq("cmd 0x06", (byte) 0x06, rm.commandId);
+        HuaweiTLV tlv = rm.getTlv();
+        T.eq("0x01 msgType = generic", (byte) 0x7F, tlv.getByte(0x01));
+        T.eq("0x02 sourceAppId", "com.tencent.mm", tlv.getString(0x02));
+        T.eq("0x03 notificationKey", "0|com.tencent.mm|12345||0", tlv.getString(0x03));
+        T.eq("0x04 notificationId", 12345, tlv.getAsInteger(0x04));
+        T.eq("0x05 channelId", "chat", tlv.getString(0x05));
+        T.eq("0x06 category", "msg", tlv.getString(0x06));
+    }
+}

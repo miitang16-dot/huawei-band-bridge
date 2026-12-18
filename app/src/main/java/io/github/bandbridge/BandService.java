@@ -45,6 +45,9 @@ public class BandService extends Service {
     /** 初始化 + 手环主动问的东西（hwinit / hwasync），单独留着给「复制诊断信息」用，不会被别的日志挤掉 */
     static final ArrayDeque<String> DIAG = new ArrayDeque<>();
     static volatile String calib = "";            // calibration progress text for the UI
+    /* ★0.1.22 手环闹钟列表（0x08/0x03 应答；null = 还没读过）*/
+    static volatile java.util.List<io.github.bandbridge.core.proto.packets.Alarms.EventAlarm> alarms = null;
+    static volatile long alarmsAt = 0;
 
     BandSession session;
     McpServer mcp;
@@ -75,6 +78,14 @@ public class BandService extends Service {
     static void newToken(Context c) { c.getSharedPreferences(SP, MODE_PRIVATE).edit().remove("token").apply(); }
     static boolean mcpWanted(Context c) { return c.getSharedPreferences(SP, MODE_PRIVATE).getBoolean("mcp", true); }
 
+    /** ★0.1.22 步数目标（主界面「手环设置」发到 MotionGoal；健康页的目标线也读这一份，默认 8,000）。 */
+    static int stepGoal(Context c) {
+        try {
+            int g = c.getSharedPreferences(SP, MODE_PRIVATE).getInt("step_goal", 8000);
+            return (g >= 1000 && g <= 100000) ? g : 8000;
+        } catch (Throwable t) { return 8000; }
+    }
+
     private static void ping() { Ui u = ui; if (u != null) try { u.refresh(); } catch (Throwable ignored) { } }
 
     @Override public void onCreate() {
@@ -87,7 +98,8 @@ public class BandService extends Service {
                 while (LOG.size() > 80) LOG.removeFirst();
             }
             if ("hwinit".equals(kind) || "hwasync".equals(kind) || "hwsleep".equals(kind) || "hwtru".equals(kind) || "hwfile".equals(kind)
-                    || "hwlink".equals(kind) || "hwscan".equals(kind) || "hwauth".equals(kind) || "hwmusic".equals(kind) || "hwnotif".equals(kind)) {   /* ★0.1.19 手机→手环通知 */   /* ★0.1.14 连接/扫描；★0.1.17 认证；★0.1.18 音乐页（有没有拿到手机正在放的歌）也进「复制诊断信息」*/
+                    || "hwlink".equals(kind) || "hwscan".equals(kind) || "hwauth".equals(kind) || "hwmusic".equals(kind) || "hwnotif".equals(kind)
+                    || "hwfindphone".equals(kind) || "hwalarm".equals(kind) || "hwfitness".equals(kind)) {   /* ★0.1.22 找手机/闹钟/久坐/步数目标/心率提醒 */
                 synchronized (DIAG) {
                     DIAG.addLast(new java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.ROOT).format(new java.util.Date()) + "  " + kind + " | " + text);
                     while (DIAG.size() > 150) DIAG.removeFirst();
@@ -127,6 +139,15 @@ public class BandService extends Service {
                 ping();
             }
             @Override public void onHrLive(HrLiveSession.Snapshot snapshot) { ping(); }
+            @Override public void onFindPhone(boolean start) {
+                /* ★0.1.22 手环上的「找手机」：true = 手机响铃 + 震动（最长 30 秒），false = 停 */
+                if (start) FindPhoneRinger.start(BandService.this); else FindPhoneRinger.stop(BandService.this);
+            }
+            @Override public void onAlarms(java.util.List<io.github.bandbridge.core.proto.packets.Alarms.EventAlarm> list) {
+                alarms = list;
+                alarmsAt = System.currentTimeMillis();
+                ping();
+            }
         });
         session.start();
         if (mcpWanted(this)) startMcp();

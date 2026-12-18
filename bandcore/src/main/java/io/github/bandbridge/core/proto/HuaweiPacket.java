@@ -32,8 +32,10 @@ import java.util.List;
 import java.util.Objects;
 
 
+import io.github.bandbridge.core.proto.packets.Alarms;
 import io.github.bandbridge.core.proto.packets.App;
 import io.github.bandbridge.core.proto.packets.DataSync;
+import io.github.bandbridge.core.proto.packets.FindPhone;
 import io.github.bandbridge.core.proto.packets.P2P;
 import io.github.bandbridge.core.proto.packets.HrRriTest;
 import io.github.bandbridge.core.proto.packets.FileUpload;
@@ -492,6 +494,21 @@ public class HuaweiPacket {
                     default:
                         return this;
                 }
+            /* ★0.1.22 闹钟（0x08）：列表查询的应答；写闹钟的回包不解也无妨 */
+            case Alarms.id:
+                switch (this.commandId) {
+                    case Alarms.EventAlarmsList.id:
+                        return new Alarms.EventAlarmsList.Response(paramsProvider).fromPacket(this);
+                    case Alarms.SmartAlarmList.id:
+                        return new Alarms.SmartAlarmList.Response(paramsProvider).fromPacket(this);
+                    default:
+                        return this;
+                }
+            /* ★0.1.22 手环上的「找手机」（0x0b/0x01，不加密）*/
+            case FindPhone.id:
+                if (this.commandId == FindPhone.Response.id)
+                    return new FindPhone.Response(paramsProvider).fromPacket(this);
+                return this;
             case FitnessData.id:
                 switch (this.commandId) {
                     case FitnessData.FitnessTotals.id:

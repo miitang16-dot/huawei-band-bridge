@@ -3,7 +3,7 @@
 **让 AI 直接读你的华为手环。不用华为运动健康，不用华为账号，数据不上任何云。**
 *Let your AI read your Huawei band directly: no Huawei Health app, no Huawei ID, no cloud.*（[English](README.en.md)）
 
-> 🧪 **测试版**（当前 0.1.16）。协议核心在一台 HUAWEI Band 10 上跑通了，App 和 MCP 服务还在逐项上真机验证。
+> 🧪 **测试版**（当前 0.1.22）。协议核心在一台 HUAWEI Band 10 上跑通了，App 和 MCP 服务还在逐项上真机验证。
 > 下面每一项都标了证据等级，没在真机上验过的不会写成「已验证」。
 
 <img src="docs/screenshots/main-heart-rate.jpg" width="320" alt="手环桥 0.1.1 主界面：连接状态和心跳直播的逐拍读数">
@@ -68,7 +68,8 @@
 
 | 版本 | 文件 | 说明 |
 |---|---|---|
-| `0.1.21`（2026-12-18） | [`dist/huawei-band-bridge-0.1.21-debug.apk`](dist/huawei-band-bridge-0.1.21-debug.apk) | **推荐**。通知「回成功但不亮」→ 连上时清掉手环的勿扰计划（`0x01/0x0B` + `0x01/0x0C`，Gadgetbridge 每次初始化都发） |
+| `0.1.22`（2026-12-18） | [`dist/huawei-band-bridge-0.1.22-debug.apk`](dist/huawei-band-bridge-0.1.22-debug.apk) | **推荐**。健康页照华为运动健康补齐（10 天日期、心率/血氧滑动时间轴、睡眠详情 + 7 晚对比、心率区间、步数目标 + 7 天柱、压力情绪 7/30 天趋势）；手环设置加找手机（手机响铃+震动）/ 闹钟（0x08）/ 久坐提醒 / 步数目标 / 高低温心率提醒；通知移除同步（0x02/0x06）。详见 [`RELEASE-0.1.22.md`](RELEASE-0.1.22.md) |
+| `0.1.21`（2026-12-18） | [`dist/huawei-band-bridge-0.1.21-debug.apk`](dist/huawei-band-bridge-0.1.21-debug.apk) | 通知「回成功但不亮」→ 连上时清掉手环的勿扰计划（`0x01/0x0B` + `0x01/0x0C`，Gadgetbridge 每次初始化都发） |
 | `0.1.20`（2026-12-18） | [`dist/huawei-band-bridge-0.1.20-debug.apk`](dist/huawei-band-bridge-0.1.20-debug.apk) | **推荐**。通知发出去手环回「成功」但不显示 → 补齐 Gadgetbridge 必塞的附加字段（`0x19` key / `0x1a` id / `0x1b` channel / `0x15` ts / `0x18` replyKey）+ 回手环的权限检查 |
 | `0.1.19`（2026-12-18） | [`dist/huawei-band-bridge-0.1.19-debug.apk`](dist/huawei-band-bridge-0.1.19-debug.apk) | **推荐**。手机通知 → 手环（`0x02/0x01`）；连上后问一次手环的通知能力/约束；过滤常驻/摘要/媒体/来电；`hwnotif` 探针进诊断 |
 | `0.1.18`（2026-12-17） | [`dist/huawei-band-bridge-0.1.18-debug.apk`](dist/huawei-band-bridge-0.1.18-debug.apk) | **推荐**。修「通知使用权开了之后不生效」：权限刚给 / 界面回来会重新接媒体会话；`hwmusic` 探针进诊断 |

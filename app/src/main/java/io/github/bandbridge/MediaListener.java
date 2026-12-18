@@ -19,6 +19,11 @@ public class MediaListener extends NotificationListenerService {
         try { NotifRelay.onPosted(this, sbn); } catch (Throwable ignored) { }
     }
 
+    /** ★0.1.22 手机上清掉的通知 → 手环也收掉（0x02/0x06） */
+    @Override public void onNotificationRemoved(StatusBarNotification sbn) {
+        try { NotifRelay.onRemoved(this, sbn); } catch (Throwable ignored) { }
+    }
+
     @Override public void onListenerConnected() {
         try {
             BandService s = BandService.instance;

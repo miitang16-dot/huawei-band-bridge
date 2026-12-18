@@ -22,8 +22,11 @@ import io.github.bandbridge.core.proto.HuaweiPacket;
 import io.github.bandbridge.core.proto.HuaweiStressParser;
 import io.github.bandbridge.core.proto.HuaweiTLV;
 import io.github.bandbridge.core.proto.LegacySleepNights;
+import io.github.bandbridge.core.proto.packets.Alarms;
 import io.github.bandbridge.core.proto.packets.DataSync;
 import io.github.bandbridge.core.proto.packets.DeviceConfig;
+import io.github.bandbridge.core.proto.packets.FindPhone;
+import io.github.bandbridge.core.proto.packets.FitnessData;
 import io.github.bandbridge.core.proto.packets.HuaweiDataSyncCommon;
 import io.github.bandbridge.core.proto.packets.MusicControl;
 import io.github.bandbridge.core.proto.packets.Notifications;
@@ -81,7 +84,16 @@ public final class BandSession {
          * （endReason 说明是到点 / 被停 / 没数据 / 出错）。
          */
         default void onHrLive(HrLiveSession.Snapshot snapshot) { }
+
+        /** ★0.1.22 手环按了「找手机」（0x0b/0x01）：true = 手机该响铃 + 震动，false = 停。 */
+        default void onFindPhone(boolean start) { }
+
+        /** ★0.1.22 读完的手环闹钟列表（0x08/0x03 应答；一条都没有 = 空表）。 */
+        default void onAlarms(List<Alarms.EventAlarm> alarms) { }
     }
+
+    /** ★0.1.22 要在 worker 线程里用当前 RequestRunner 跑的一小块活（读闹钟等要等回包的）。 */
+    private interface RunnerJob { void run(RequestRunner rr) throws Exception; }
 
     public static final int PHASE_IDLE = 0, PHASE_SCAN = 1, PHASE_AUTH = 2, PHASE_READY = 3;
 
@@ -92,6 +104,8 @@ public final class BandSession {
     private final Hooks hooks;
     private final Handler h = new Handler(Looper.getMainLooper());
     private final LinkedBlockingQueue<Boolean> kick = new LinkedBlockingQueue<>();
+    /* ★0.1.22 外部（UI / MCP）交来的小活：在同步循环开头、worker 线程里用 rr 跑 */
+    private final LinkedBlockingQueue<RunnerJob> jobs = new LinkedBlockingQueue<>();
 
     private volatile boolean want = false;
     private volatile int phase = PHASE_IDLE;
@@ -435,6 +449,16 @@ public final class BandSession {
                 else { wxAckOnly = true; kick.offer(Boolean.TRUE); }
             } else if (svc == 0x25) {                                      // music page
                 onMusicPacket(p);
+            } else if (svc == FindPhone.id && cmd == FindPhone.Response.id) {   // ★0.1.22 手环上的「找手机」（不加密）
+                if (p instanceof FindPhone.Response) {
+                    FindPhone.Response fp = (FindPhone.Response) p;
+                    fp.parseTlv();
+                    Probe.post("hwfindphone", fp.start ? "band asks: start" : "band asks: stop");
+                    try { hooks.onFindPhone(fp.start); } catch (Throwable ignored) { }
+                    if (!fp.start) sendFindPhoneStop();   // GB：手环说停 ⇒ 手机回 StopRequest 让手环也收手
+                } else {
+                    noteUnhandled(svc, cmd, p);
+                }
             } else {
                 noteUnhandled(svc, cmd, p);
             }
@@ -606,6 +630,130 @@ public final class BandSession {
         return true;
     }
 
+    /* ── ★0.1.22 找手机 / 闹钟 / 久坐提醒 / 步数目标 / 高低温心率提醒（清单 T7–T10）── */
+
+    /** 手机这边停铃了（手环再按一下 / 30 秒到 / 用户点了停）⇒ 告诉手环停（0x0b/0x02，TLV 0x01=2）。 */
+    public boolean sendFindPhoneStop() {
+        RequestRunner r = runner;
+        if (r == null || phase != PHASE_READY) return false;
+        try {
+            r.sendOnly(new FindPhone.StopRequest(r.params()));
+            Probe.post("hwfindphone", "stop sent");
+            return true;
+        } catch (Throwable t) {
+            Probe.post("hwfindphone", "stop fail | " + t.getMessage());
+            return false;
+        }
+    }
+
+    /** 读手环上的事件闹钟列表（0x08/0x03）；结果通过 {@link Hooks#onAlarms(List)} 回来。 */
+    public boolean requestAlarms() {
+        if (phase != PHASE_READY) return false;
+        jobs.offer(rr -> {
+            HuaweiPacket p = rr.call(new Alarms.EventAlarmsList.Request(rr.params()), 4000L, "alarms");
+            p.parseTlv();
+            List<Alarms.EventAlarm> list = (p instanceof Alarms.EventAlarmsList.Response)
+                    ? ((Alarms.EventAlarmsList.Response) p).eventAlarms : null;
+            Probe.post("hwalarm", "list | n=" + (list == null ? -1 : list.size()));
+            List<Alarms.EventAlarm> out = list == null ? new ArrayList<Alarms.EventAlarm>() : list;
+            try { hooks.onAlarms(out); } catch (Throwable ignored) { }
+        });
+        kick.offer(Boolean.TRUE);
+        return true;
+    }
+
+    /** 写回整张事件闹钟列表（0x08/0x01；index 从 1 开始；空表 = 全部关掉）。发完只看手环反应。 */
+    public boolean saveAlarms(List<Alarms.EventAlarm> alarms) {
+        if (phase != PHASE_READY) return false;
+        final List<Alarms.EventAlarm> copy = new ArrayList<>();
+        if (alarms != null) copy.addAll(alarms);
+        jobs.offer(rr -> {
+            Alarms.EventAlarmsRequest req = new Alarms.EventAlarmsRequest(rr.params());
+            for (Alarms.EventAlarm a : copy) req.addEventAlarm(a);
+            try {
+                rr.call(req, 4000L, "setAlarms");
+                Probe.post("hwalarm", "save ok | n=" + copy.size());
+            } catch (Throwable t) {
+                Probe.post("hwalarm", "save sent (no ack) | n=" + copy.size() + " | " + t.getMessage());
+            }
+        });
+        kick.offer(Boolean.TRUE);
+        return true;
+    }
+
+    /** ★0.1.22 T11（一半）：手机上清掉一条通知 ⇒ 告诉手环把那条也收掉（0x02/0x06 NotificationRemoveAction）。 */
+    public boolean removeNotification(byte msgType, String sourceAppId, String notificationKey,
+                                      int notificationId, String channelId, String category) {
+        if (phase != PHASE_READY) return false;
+        final byte type = msgType;
+        final String appId = sourceAppId == null ? "" : sourceAppId;
+        final String key = notificationKey == null ? "" : notificationKey;
+        final int id = notificationId;
+        final String ch = channelId == null ? "" : channelId;
+        final String cat = category == null ? "" : category;
+        jobs.offer(rr -> {
+            rr.sendOnly(new Notifications.NotificationRemoveAction(rr.params(), type, appId, key, id, ch, cat));
+            Probe.post("hwnotif", "remove sent id=" + id + " app=" + appId + " ch=" + ch);
+        });
+        kick.offer(Boolean.TRUE);
+        return true;
+    }
+
+    /**
+     * 久坐提醒（0x07/0x07）：on 开关 / intervalMin 间隔分钟 / start & end 各 {时, 分} /
+     * cycle 星期掩码（1 一 2 二 4 三 8 四 16 五 32 六 64 日；照 Gadgetbridge AlarmUtils）。
+     * ⚠️ 手环的当前状态读不到 ⇒ 发完只看手环反应。
+     */
+    public boolean setActivityReminder(boolean on, int intervalMin, int startHour, int startMin,
+                                       int endHour, int endMin, int cycle) {
+        if (phase != PHASE_READY) return false;
+        final byte[] start = { (byte) startHour, (byte) startMin };
+        final byte[] end = { (byte) endHour, (byte) endMin };
+        final byte iv = (byte) intervalMin, cyc = (byte) cycle;
+        jobs.offer(rr -> {
+            rr.sendOnly(new FitnessData.ActivityReminder.Request(rr.params(), on, iv, start, end, cyc));
+            Probe.post("hwfitness", "activityReminder on=" + on + " interval=" + intervalMin + " cycle=" + (cycle & 0xff));
+        });
+        kick.offer(Boolean.TRUE);
+        return true;
+    }
+
+    /** 步数目标（0x07/0x01 MotionGoal）：跟 Gadgetbridge SendFitnessGoalRequest 一样 goalType=1 frameType=0、只填步数。 */
+    public boolean setStepGoal(int steps) {
+        if (phase != PHASE_READY) return false;
+        final int goal = Math.max(1000, Math.min(100000, steps));
+        jobs.offer(rr -> {
+            rr.sendOnly(new FitnessData.MotionGoal.Request(rr.params(), (byte) 0x01, (byte) 0x00, goal, 0, (short) 0));
+            Probe.post("hwfitness", "stepGoal " + goal);
+        });
+        kick.offer(Boolean.TRUE);
+        return true;
+    }
+
+    /** 高心率提醒（0x07/0x1d；isEncrypted=true）：开关 + 阈值 bpm。 */
+    public boolean setHighHrAlert(boolean enabled, int bpm) {
+        if (phase != PHASE_READY) return false;
+        final int th = Math.max(60, Math.min(220, bpm));
+        jobs.offer(rr -> {
+            rr.sendOnly(new FitnessData.HighHeartRateAlert.Request(rr.params(), enabled, (byte) (th & 0xff)));
+            Probe.post("hwfitness", "highHrAlert enabled=" + enabled + " bpm=" + th);
+        });
+        kick.offer(Boolean.TRUE);
+        return true;
+    }
+
+    /** 低心率提醒（0x07/0x22；isEncrypted=true）：开关 + 阈值 bpm。 */
+    public boolean setLowHrAlert(boolean enabled, int bpm) {
+        if (phase != PHASE_READY) return false;
+        final int th = Math.max(30, Math.min(120, bpm));
+        jobs.offer(rr -> {
+            rr.sendOnly(new FitnessData.LowHeartRateAlert.Request(rr.params(), enabled, (byte) (th & 0xff)));
+            Probe.post("hwfitness", "lowHrAlert enabled=" + enabled + " bpm=" + th);
+        });
+        kick.offer(Boolean.TRUE);
+        return true;
+    }
+
     private void sendMusicInfo(boolean force) {
         try {
             RequestRunner r = runner;
@@ -661,6 +809,13 @@ public final class BandSession {
         notifAsked = false; notifMaxChars = 300; notifMsgId.set(0);   /* ★0.1.19 手环通知：一条连接只握手一次 */
         final Set<Integer> dictSkip = Collections.synchronizedSet(new HashSet<>());
         while (myGen == gen && phase == PHASE_READY) {
+            /* ⓪-a ★0.1.22 外部交来的小活（读闹钟、写设置等）：只在 worker 线程里用 rr 跑 */
+            RunnerJob job;
+            while ((job = jobs.poll()) != null) {
+                try { job.run(rr); }
+                catch (Throwable t) { Probe.post("hwasync", "job fail | " + t.getClass().getSimpleName() + ":" + t.getMessage()); }
+                if (myGen != gen) return;
+            }
             /* ⓪ 心跳直播（0x19 逐拍流）：她 / MCP 要了一次就这里跑。
                测量期间占用 worker 和 runner（跟压力校准一样，那一轮不拉分钟数据），跑完恢复。 */
             if (wantHrLiveSec > 0 && hrLiveSess == null) {
