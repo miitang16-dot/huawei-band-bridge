@@ -47,5 +47,31 @@ public final class LegacySleepNightsSelfTest {
         T.eq("第 3 段是深睡", 3, ((JSONArray) runs.get(2)).get(2));
         T.eq("第 3 段 30 分", 30, ((JSONArray) runs.get(2)).get(1));
         T.eq("小睡 15 分", 15, out.get(1).optJSONObject("byCode").optInt("1", -1));
+
+        // Band 6 真机日志：types={1=11, 8=1}，共 35 分钟，散在 13 小时里 ⇒ 以前拼成 5 觉，其实一段睡眠都没有
+        List<LegacySleepNights.Seg> junk = new ArrayList<>();
+        for (int i = 0; i < 12; i++) junk.add(new LegacySleepNights.Seg(T0 + i * 3900, T0 + i * 3900 + 180, i == 11 ? 8 : 1));
+        T.eq("类型 1 / 8 不是睡眠 ⇒ 没有晚", 0, LegacySleepNights.build(junk).size());
+
+        // sleep_state.bin：GB 自带样本 (1,2)(3,5)
+        byte[] st = new byte[32];
+        st[0] = 1; st[4] = 2; st[16] = 3; st[20] = 5;
+        List<LegacySleepNights.Seg> ps = LegacySleepNights.parseSleepState(st);
+        T.eq("sleep_state 两条", 2, ps.size());
+        T.eq("第 2 条开始", 3L, ps.get(1).start);
+        T.eq("第 2 条结束", 5L, ps.get(1).end);
+        T.eq("空文件", 0, LegacySleepNights.parseSleepState(new byte[0]).size());
+
+        List<LegacySleepNights.Seg> state = new ArrayList<>();
+        state.add(new LegacySleepNights.Seg(T0, T0 + 7 * 3600, 0x06));
+        T.eq("只有状态碎片 ⇒ 用 sleep_state 那一觉", 1, LegacySleepNights.combine(junk, state).size());
+        T.eq("有基础睡眠 ⇒ 重叠的 sleep_state 不重复算", in.size(), LegacySleepNights.combine(in, state).size());
+
+        JSONObject old = new JSONObject().put("src", "basic").put("byCode", new JSONObject().put("1", 35));
+        T.eq("旧版存的、没有深睡 ⇒ 不可信", true, LegacySleepNights.isStale(old));
+        old.put("byCode", new JSONObject().put("1", 35).put("3", 20));
+        T.eq("旧版存的、有深睡 ⇒ 留着", false, LegacySleepNights.isStale(old));
+        T.eq("新版拼的 ⇒ 留着", false, LegacySleepNights.isStale(n));
+        T.eq("科学睡眠（没有 src）⇒ 不碰", false, LegacySleepNights.isStale(new JSONObject()));
     }
 }

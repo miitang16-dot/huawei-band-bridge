@@ -2,6 +2,8 @@ package io.github.bandbridge.core.data;
 
 import io.github.bandbridge.core.Probe;
 import io.github.bandbridge.core.proto.HuaweiPacket;
+import io.github.bandbridge.core.proto.LegacySleepNights;
+import io.github.bandbridge.core.proto.packets.FileDownloadService2C;
 import io.github.bandbridge.core.proto.packets.FitnessData;
 import io.github.bandbridge.core.transport.RequestRunner;
 
@@ -13,7 +15,7 @@ import java.util.List;
  *
  *   ① MessageCount 0x07/0x0C（start, end 秒）→ 一共几页
  *   ② MessageData  0x07/0x0D（第 i 页）    → SleepResponse：每格 = 一段睡眠（类型 + 开始 + 分钟数）
- *      类型：0x06 浅睡 / 0x07 深睡（GB HuaweiSampleProvider.RawTypes）
+ *      类型：0x06 浅睡 / 0x07 深睡（GB HuaweiSampleProvider.RawTypes）；其它类型不是睡眠，由 LegacySleepNights 丢掉
  *      时间：6 字节 —— 前 4 字节 = 开始（秒），后 2 字节 = 时长（分钟）
  *
  * ★3.290 先做这条（跟心率同一个拉法）。科学睡眠（TruSleep：REM / 清醒）在 GB 里是走【文件下载】的另一条路，
@@ -76,6 +78,19 @@ public final class SleepSync {
         }
         probe((out.isEmpty() ? "empty" : "done") + " | segs=" + out.size() + " deep=" + deep + "m light=" + light + "m other=" + other + "m types=" + types + " bad=" + bad);
         return out;
+    }
+
+    /** 科学睡眠开着时手环自己判的睡眠起止（sleep_state.bin）。基础睡眠里没有真睡眠段时用；失败返回空表 */
+    public List<LegacySleepNights.Seg> state(int startSec, int endSec) throws InterruptedException {
+        try {
+            byte[] d = new FileDownloader(rr).download("sleep_state.bin", FileDownloadService2C.FileType.SLEEP_STATE, startSec, endSec, 0);
+            List<LegacySleepNights.Seg> out = LegacySleepNights.parseSleepState(d);
+            long m = 0;
+            for (LegacySleepNights.Seg s : out) m += (s.end - s.start) / 60;
+            probe("state | " + d.length + "B segs=" + out.size() + " total=" + m + "m");
+            return out;
+        } catch (InterruptedException ie) { throw ie; }
+        catch (Throwable t) { probe("state fail | " + why(t)); return new ArrayList<>(); }
     }
 
     private static String why(Throwable t) { return t.getClass().getSimpleName() + ":" + t.getMessage(); }
