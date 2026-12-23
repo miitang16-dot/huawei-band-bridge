@@ -868,8 +868,11 @@ public final class BandSession {
                     /* 老款手环（Band 7 等）没有字典式科学睡眠（扩展能力第 143 位）⇒ 走 GB 一直会拉的基础睡眠
                        0x07/0x0C → 0x07/0x0D（浅睡 / 深睡段），拼成一晚一晚，形状跟 TruSleep 一样 */
                     List<LegacySleepNights.Seg> segs = new ArrayList<>();
-                    for (SleepSync.Seg g : new SleepSync(rr).run((int) tFrom, (int) now))
+                    SleepSync sleepSync = new SleepSync(rr);
+                    for (SleepSync.Seg g : sleepSync.run((int) tFrom, (int) now))
                         segs.add(new LegacySleepNights.Seg(g.start, g.end, g.type));
+                    if (myGen != gen) return;
+                    segs = LegacySleepNights.combine(segs, sleepSync.state((int) tFrom, (int) now));
                     try { nights = LegacySleepNights.build(segs); }
                     catch (Throwable t) { nights = new ArrayList<>(); Probe.post("hwsleep", "build fail | " + t); }
                     Probe.post("hwsleep", "nights | " + nights.size());

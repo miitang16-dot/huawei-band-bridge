@@ -2,6 +2,8 @@ package io.github.bandbridge.core.data;
 
 import android.content.Context;
 
+import io.github.bandbridge.core.proto.LegacySleepNights;
+
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -32,7 +34,7 @@ public final class TruSleepStore {
             byte[] b = new byte[(int) file.length()];
             try (FileInputStream in = new FileInputStream(file)) { int n = 0; while (n < b.length) { int r = in.read(b, n, b.length - n); if (r < 0) break; n += r; } }
             JSONArray a = new JSONArray(new String(b, StandardCharsets.UTF_8));
-            for (int i = 0; i < a.length(); i++) { JSONObject o = a.getJSONObject(i); map.put(o.optLong("fall"), o); }
+            for (int i = 0; i < a.length(); i++) { JSONObject o = a.getJSONObject(i); if (LegacySleepNights.isStale(o)) continue; map.put(o.optLong("fall"), o); }
         } catch (Throwable ignored) { map.clear(); }
     }
 

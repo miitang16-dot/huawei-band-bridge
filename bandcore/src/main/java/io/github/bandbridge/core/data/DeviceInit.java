@@ -146,7 +146,14 @@ public final class DeviceInit {
         final long t = 3000L;
         if (supports(0x07, 0x17)) soft(new FitnessData.EnableAutomaticHeartrate.Request(pp, true), t, "autoHR on");
         if (supports(0x07, 0x24)) soft(new FitnessData.EnableAutomaticSpo.Request(pp, true), t, "autoSpO2 on");
-        if (supports(0x07, 0x16)) soft(new FitnessData.TruSleep.Request(pp, true), t, "truSleep on");
+        /* 科学睡眠：有字典式睡眠（第 143 位）的新款，手环自己分好阶段 ⇒ 开。
+           老款（Band 6 / 7）开了以后手环只存原始数据，深浅睡要华为运动健康在手机上算，我们算不了；
+           关掉它，手环才自己记浅睡 / 深睡段（GB 文档：TruSleep 关着时显示深浅睡，不是每款都支持）。
+           能力表没读到时不动老行为。 */
+        if (supports(0x07, 0x16)) {
+            boolean tru = expand == null || expandBit(expand, 143);
+            soft(new FitnessData.TruSleep.Request(pp, tru), t, tru ? "truSleep on" : "truSleep off (no dict sleep)");
+        }
         if (supports(0x01, 0x09)) soft(new DeviceConfig.ActivateOnLiftRequest(pp, true), t, "liftWake on");
         enableEmotion(pp);
     }
