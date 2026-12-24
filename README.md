@@ -3,7 +3,7 @@
 **让 AI 直接读你的华为手环。不用华为运动健康，不用华为账号，数据不上任何云。**
 *Let your AI read your Huawei band directly: no Huawei Health app, no Huawei ID, no cloud.*（[English](README.en.md)）
 
-> 🧪 **测试版**（当前 0.1.27）。协议核心在一台 HUAWEI Band 10 上跑通了，App 和 MCP 服务还在逐项上真机验证。
+> 🧪 **测试版**（当前 0.1.28）。协议核心在一台 HUAWEI Band 10 上跑通了，App 和 MCP 服务还在逐项上真机验证。
 > 下面每一项都标了证据等级，没在真机上验过的不会写成「已验证」。
 
 <img src="docs/screenshots/main-heart-rate.jpg" width="320" alt="手环桥 0.1.1 主界面：连接状态和心跳直播的逐拍读数">
@@ -69,7 +69,8 @@
 
 | 版本 | 文件 | 说明 |
 |---|---|---|
-| `0.1.27`（2026-12-24） | [`dist/huawei-band-bridge-0.1.27-debug.apk`](dist/huawei-band-bridge-0.1.27-debug.apk) | **推荐**。老款手环（Band 6 / 7）睡眠：整晚不会被一小段记录挤掉，白天睡过一觉后昨晚不会重复计时，中途清醒不会被盖成浅睡。详见 [`RELEASE-0.1.27.md`](RELEASE-0.1.27.md) |
+| `0.1.28`（2026-12-24） | [`dist/huawei-band-bridge-0.1.28-debug.apk`](dist/huawei-band-bridge-0.1.28-debug.apk) | **推荐**。心跳直播的逐拍间隔（RRI）会存下来，导出多一份 `rri` 表格；同步漏掉的分钟心率会补拉。还没上真机。详见 [`RELEASE-0.1.28.md`](RELEASE-0.1.28.md) |
+| `0.1.27`（2026-12-24） | [`dist/huawei-band-bridge-0.1.27-debug.apk`](dist/huawei-band-bridge-0.1.27-debug.apk) | 老款手环（Band 6 / 7）睡眠：整晚不会被一小段记录挤掉，白天睡过一觉后昨晚不会重复计时，中途清醒不会被盖成浅睡。详见 [`RELEASE-0.1.27.md`](RELEASE-0.1.27.md) |
 | `0.1.26`（2026-12-23） | [`dist/huawei-band-bridge-0.1.26-debug.apk`](dist/huawei-band-bridge-0.1.26-debug.apk) | 修老款手环（Band 6 / 7）睡眠不准：以前把手环记的非睡眠状态也算成浅睡，真正的睡眠没读到。Band 10 的睡眠读法不变。Band 6 用户已确认能读到睡眠。详见 [`RELEASE-0.1.26.md`](RELEASE-0.1.26.md) |
 | `0.1.25`（2026-12-18） | [`dist/huawei-band-bridge-0.1.25-debug.apk`](dist/huawei-band-bridge-0.1.25-debug.apk) | 高心率提醒改回 `0x07/0x1d`（日常「心率过高提醒」，最新 Gadgetbridge `SetHeartRateHighAlert` 同款）；0.1.24 改成的 `0x07/0x21` 是**运动中**的心率上限配置，平时不锻炼所以永远不会响 —— 更正。阈值按手环只认的档位：高 100–150、低 40–50；说明里写清触发条件（非活动 30 分钟后持续 10 分钟超过才震）。详见 [`RELEASE-0.1.25.md`](RELEASE-0.1.25.md) |
 | `0.1.24`（2026-12-18） | [`dist/huawei-band-bridge-0.1.24-debug.apk`](dist/huawei-band-bridge-0.1.24-debug.apk) | 高心率提醒改用 `0x07/0x21` 心率区间/警告配置（**这条是错的**：只在锻炼中生效；请用 0.1.25）。详见 [`RELEASE-0.1.24.md`](RELEASE-0.1.24.md) |
