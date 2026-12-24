@@ -77,6 +77,19 @@ public final class LegacySleepNightsSelfTest {
         T.eq("补全后浅睡 400 分", 400, filled.get(0).optJSONObject("byCode").optInt("1", -1));
         T.eq("补全后深睡 20 分", 20, filled.get(0).optJSONObject("byCode").optInt("3", -1));
 
+        // Band 6 12-24：睡到 7:47，醒 3 分钟（类型 8），又睡 ⇒ 显示 3 分钟清醒，不切成两觉
+        List<LegacySleepNights.Seg> woke = new ArrayList<>();
+        woke.add(new LegacySleepNights.Seg(T0, T0 + 309 * 60, 0x06));
+        woke.add(new LegacySleepNights.Seg(T0 + 309 * 60, T0 + 312 * 60, LegacySleepNights.AWAKE));
+        woke.add(new LegacySleepNights.Seg(T0 + 312 * 60, T0 + 331 * 60, 0x06));
+        List<JSONObject> wn = LegacySleepNights.build(woke);
+        T.eq("中途醒 ⇒ 还是一晚", 1, wn.size());
+        T.eq("清醒 3 分", 3, wn.get(0).optJSONObject("byCode").optInt("4", -1));
+        T.eq("醒来 1 次", 1, wn.get(0).optInt("wakeCount", -1));
+        List<LegacySleepNights.Seg> part = new ArrayList<>(woke.subList(1, 3));
+        T.eq("用 sleep_state 补整晚时，清醒不被盖掉", 3,
+                LegacySleepNights.build(LegacySleepNights.combine(part, state)).get(0).optJSONObject("byCode").optInt("4", -1));
+
         JSONObject whole = new JSONObject().put("src", "basic").put("fall", T0 * 1000L).put("wake", (T0 + 8 * 3600) * 1000L);
         JSONObject half = new JSONObject().put("src", "basic").put("fall", (T0 + 3 * 3600) * 1000L).put("wake", (T0 + 8 * 3600) * 1000L);
         JSONObject nap = new JSONObject().put("src", "basic").put("fall", (T0 + 12 * 3600) * 1000L).put("wake", (T0 + 13 * 3600) * 1000L);

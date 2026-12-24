@@ -15,7 +15,7 @@ import java.util.TreeMap;
  *
  * <ul>
  *   <li>段类型（GB HuaweiSampleProvider.RawTypes）：0x07 深睡 ⇒ 码 3；0x06 浅睡 ⇒ 码 1。
- *       其它类型（真机见过 1、8）<b>不是睡眠</b>：0x07/0x0D 是「状态帧」，GB 对它们一律归为 UNKNOWN ⇒ 丢掉，见 {@link #isSleep}。
+ *       其它类型（真机见过 1、8）<b>不是睡眠</b>（8 看着是「清醒」，见 {@link #AWAKE}）：0x07/0x0D 是「状态帧」，GB 对它们一律归为 UNKNOWN ⇒ 丢掉，见 {@link #isSleep}。
  *       （0.1.13~0.1.25 把它们当浅睡，Band 6 上几分钟的零碎状态被显示成好几觉。）</li>
  *   <li>相邻两段空档 ≤ {@link #MAX_GAP_SEC} 算同一觉，空档记成清醒（码 4）；更长就是另一觉（小睡由 SleepDay 区分）。</li>
  *   <li>老款手环没有快速眼动 / 睡眠分 / 睡眠心率这些，字段填 0；{@code src = "basic"} 标明来源。</li>
@@ -35,6 +35,13 @@ public final class LegacySleepNights {
     }
 
     private LegacySleepNights() {}
+
+    /**
+     * 清醒。2026-12-24 Band 6（Fara-B19）：用户说 7:50 醒过、手环上显示清醒，日志里 7:38 → 8:09 之间
+     * 正好多出一段 3 分钟的类型 8，睡眠分钟数也停在 7:47。GB 没写这个类型，只有这一个样本。
+     * 拼一晚时不用单独处理（两段睡眠之间的空档本来就记清醒），只是不能被 sleep_state 补成浅睡。
+     */
+    public static final int AWAKE = 0x08;
 
     /** 这一段是不是睡眠：只认 0x06 浅睡 / 0x07 深睡 */
     public static boolean isSleep(int rawType) { return rawType == 0x06 || rawType == 0x07; }
@@ -64,6 +71,8 @@ public final class LegacySleepNights {
         for (Seg s : basic) if (isSleep(s.type) && s.end > s.start) real.add(s);
         Collections.sort(real, (a, b) -> Long.compare(a.start, b.start));
         List<Seg> out = new ArrayList<>(real);
+        for (Seg s : basic) if (s.type == AWAKE && s.end > s.start) real.add(s);
+        Collections.sort(real, (a, b) -> Long.compare(a.start, b.start));
         for (Seg s : state) {
             List<Seg> gaps = new ArrayList<>();
             long at = s.start, free = 0;

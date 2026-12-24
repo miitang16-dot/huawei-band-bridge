@@ -69,14 +69,14 @@ public final class SleepSync {
                 if (bad >= 8) { probe("too many bad pages, stop at " + i); break; }
             }
         }
-        long deep = 0, light = 0, other = 0;
+        long deep = 0, light = 0, awake = 0, other = 0;
         java.util.Map<Integer, Integer> types = new java.util.TreeMap<>();
         for (Seg s : out) {
             long m = (s.end - s.start) / 60;
-            if (s.type == 7) deep += m; else if (s.type == 6) light += m; else other += m;
+            if (s.type == 7) deep += m; else if (s.type == 6) light += m; else if (s.type == LegacySleepNights.AWAKE) awake += m; else other += m;
             types.put(s.type, (types.containsKey(s.type) ? types.get(s.type) : 0) + 1);
         }
-        probe((out.isEmpty() ? "empty" : "done") + " | segs=" + out.size() + " deep=" + deep + "m light=" + light + "m other=" + other + "m types=" + types + " bad=" + bad);
+        probe((out.isEmpty() ? "empty" : "done") + " | segs=" + out.size() + " deep=" + deep + "m light=" + light + "m awake=" + awake + "m other=" + other + "m types=" + types + " bad=" + bad);
         return out;
     }
 
