@@ -65,7 +65,25 @@ public final class LegacySleepNightsSelfTest {
         List<LegacySleepNights.Seg> state = new ArrayList<>();
         state.add(new LegacySleepNights.Seg(T0, T0 + 7 * 3600, 0x06));
         T.eq("只有状态碎片 ⇒ 用 sleep_state 那一觉", 1, LegacySleepNights.combine(junk, state).size());
-        T.eq("有基础睡眠 ⇒ 重叠的 sleep_state 不重复算", in.size(), LegacySleepNights.combine(in, state).size());
+        List<LegacySleepNights.Seg> night2h = new ArrayList<>();
+        night2h.add(new LegacySleepNights.Seg(T0, T0 + 120 * 60, 0x06));
+        T.eq("基础睡眠已占大半 ⇒ 重叠的 sleep_state 不重复算", in.size(), LegacySleepNights.combine(in, night2h).size());
+
+        // 整晚 7 小时里基础睡眠只有 20 分钟 ⇒ 补成完整一晚，不丢
+        List<LegacySleepNights.Seg> few = new ArrayList<>();
+        few.add(new LegacySleepNights.Seg(T0 + 3600, T0 + 3600 + 20 * 60, 0x07));
+        List<JSONObject> filled = LegacySleepNights.build(LegacySleepNights.combine(few, state));
+        T.eq("补全后是一晚", 1, filled.size());
+        T.eq("补全后浅睡 400 分", 400, filled.get(0).optJSONObject("byCode").optInt("1", -1));
+        T.eq("补全后深睡 20 分", 20, filled.get(0).optJSONObject("byCode").optInt("3", -1));
+
+        JSONObject whole = new JSONObject().put("src", "basic").put("fall", T0 * 1000L).put("wake", (T0 + 8 * 3600) * 1000L);
+        JSONObject half = new JSONObject().put("src", "basic").put("fall", (T0 + 3 * 3600) * 1000L).put("wake", (T0 + 8 * 3600) * 1000L);
+        JSONObject nap = new JSONObject().put("src", "basic").put("fall", (T0 + 12 * 3600) * 1000L).put("wake", (T0 + 13 * 3600) * 1000L);
+        T.eq("只拉到后半夜 ⇒ 是同一觉", true, LegacySleepNights.sameSleep(whole, half));
+        T.eq("只拉到后半夜 ⇒ 留完整的", true, LegacySleepNights.keepOld(whole, half));
+        T.eq("先存半夜、后拉到整晚 ⇒ 换新的", false, LegacySleepNights.keepOld(half, whole));
+        T.eq("午睡是另一觉", false, LegacySleepNights.sameSleep(whole, nap));
 
         JSONObject old = new JSONObject().put("src", "basic").put("byCode", new JSONObject().put("1", 35));
         T.eq("旧版存的、没有深睡 ⇒ 不可信", true, LegacySleepNights.isStale(old));
