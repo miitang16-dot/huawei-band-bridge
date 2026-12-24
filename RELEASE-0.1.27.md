@@ -7,8 +7,8 @@
 | 版本 | `0.1.27`（versionCode 28） |
 | 包名 | `io.github.bandbridge` |
 | 文件 | [`dist/huawei-band-bridge-0.1.27-debug.apk`](dist/huawei-band-bridge-0.1.27-debug.apk) |
-| 大小 | @SIZE@ 字节 |
-| SHA-256 | `@SHA@` |
+| 大小 | 383685 字节 |
+| SHA-256 | `80411c1edda28935a704cd764d303eb96444576a9a0d7603edce2b38fa84ab37` |
 | 签名 | Android **debug** 签名（与之前版本相同，可以覆盖安装） |
 
 ## 改了什么
