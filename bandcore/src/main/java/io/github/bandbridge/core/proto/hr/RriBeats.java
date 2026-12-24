@@ -38,6 +38,11 @@ public final class RriBeats {
     private final int windowMs;
     private final ArrayDeque<Beat> window = new ArrayDeque<>();
 
+    /** 这个样本能不能当一拍用：手环没标无效（sqi≠0），而且间隔在 250~3000 ms。 */
+    public static boolean isValid(int rriMs, int sqi) {
+        return sqi != 0 && rriMs >= MIN_RRI_MS && rriMs <= MAX_RRI_MS;
+    }
+
     private int accepted;
     private int dropped;
     private int droppedSqi0;

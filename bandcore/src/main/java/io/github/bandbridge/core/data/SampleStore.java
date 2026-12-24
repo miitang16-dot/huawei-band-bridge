@@ -2,6 +2,8 @@ package io.github.bandbridge.core.data;
 
 import android.content.Context;
 
+import io.github.bandbridge.core.proto.MinuteBackfill;
+
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -47,11 +49,30 @@ public final class SampleStore {
     public synchronized int merge(List<StepSync.Sample> in) {
         load();
         int added = 0;
-        for (StepSync.Sample s : in) { if (map.put(s.t, new int[]{ s.hr, s.spo, s.steps, s.rhr }) == null) added++; }
+        for (StepSync.Sample s : in) {
+            int[] old = map.get(s.t);
+            map.put(s.t, MinuteBackfill.merge(old, new int[]{ s.hr, s.spo, s.steps, s.rhr }));
+            if (old == null) added++;
+        }
         long cut = System.currentTimeMillis() / 1000L - KEEP_DAYS * 86400L;
         while (!map.isEmpty() && map.firstKey() < cut) map.pollFirstEntry();
         save();
         return added;
+    }
+
+    /** [fromSec, toSec] 里：多少分钟有记录、多少分钟有心率、相邻两次心率最长隔了几分钟。只有计数，没有心率值。 */
+    public synchronized String coverage(long fromSec, long toSec) {
+        load();
+        int rows = 0, hr = 0;
+        long prev = 0, gap = 0;
+        for (java.util.Map.Entry<Long, int[]> e : map.subMap(fromSec, true, toSec, true).entrySet()) {
+            rows++;
+            if (e.getValue()[0] <= 0) continue;
+            hr++;
+            if (prev > 0) gap = Math.max(gap, e.getKey() - prev);
+            prev = e.getKey();
+        }
+        return "minutes=" + (toSec - fromSec) / 60 + " rows=" + rows + " hr=" + hr + " maxGap=" + gap / 60 + "min";
     }
 
     private void save() {

@@ -99,7 +99,7 @@ public class BandService extends Service {
             }
             if ("hwinit".equals(kind) || "hwasync".equals(kind) || "hwsleep".equals(kind) || "hwtru".equals(kind) || "hwfile".equals(kind)
                     || "hwlink".equals(kind) || "hwscan".equals(kind) || "hwauth".equals(kind) || "hwmusic".equals(kind) || "hwnotif".equals(kind)
-                    || "hwfindphone".equals(kind) || "hwalarm".equals(kind) || "hwfitness".equals(kind)) {   /* ★0.1.22 找手机/闹钟/久坐/步数目标/心率提醒 */
+                    || "hwfindphone".equals(kind) || "hwalarm".equals(kind) || "hwfitness".equals(kind) || "hwcover".equals(kind)) {   /* ★0.1.22 找手机/闹钟/久坐/步数目标/心率提醒 */
                 synchronized (DIAG) {
                     DIAG.addLast(new java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.ROOT).format(new java.util.Date()) + "  " + kind + " | " + text);
                     while (DIAG.size() > 150) DIAG.removeFirst();

@@ -273,7 +273,8 @@ public class MainActivity extends Activity {
 
         hrHelp = ui.small("丢弃样本：手环自己标为无效的（sqi=0），或者间隔小于 250 ms、大于 3000 ms 的。它们不是漏掉的心跳。\n"
                 + "lag：包到达的时间减去最后一拍的时间。手环是攒几秒再成批发的（实测约 4 秒一包），所以 lag 几秒是正常的。\n"
-                + "每包样本：一个包里装了几个样本，越大说明攒得越久。3 分钟档在 Band 10 上测通过，其它型号没试过。");
+                + "每包样本：一个包里装了几个样本，越大说明攒得越久。3 分钟档在 Band 10 上测通过，其它型号没试过。\n"
+                + "导出：每次测完会存下所有样本，「导出数据」里的 rri 文件一行一个间隔（rri_ms），valid=1 的才能拿来算。");
         hrHelp.setLineSpacing(0, 1.4f);
         hrHelp.setPadding(0, ui.dp(10), 0, 0);
         hrHelp.setVisibility(View.GONE);
@@ -1030,7 +1031,7 @@ public class MainActivity extends Activity {
         } catch (Throwable ignored) { }
     }
 
-    /** 只含 hwinit / hwasync / hwsleep / hwtru / hwfile（型号、固件、命令表、每步回没回、手环主动问了什么、睡眠同步拉到几段），没有口令；睡眠只有段数和分钟合计 */
+    /** 只含 hwinit / hwasync / hwsleep / hwtru / hwfile / hwcover（型号、固件、命令表、每步回没回、手环主动问了什么、睡眠同步拉到几段），没有口令；睡眠只有段数和分钟合计，心率只有「多少分钟有读数」 */
     private void copyDiag() {
         StringBuilder sb = new StringBuilder();
         sb.append("手环桥 ").append(BuildInfo.VERSION).append(" · Android ").append(android.os.Build.VERSION.RELEASE)
