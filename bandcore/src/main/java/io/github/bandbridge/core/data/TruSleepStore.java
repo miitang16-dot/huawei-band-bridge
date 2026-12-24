@@ -49,7 +49,17 @@ public final class TruSleepStore {
     public synchronized int merge(List<JSONObject> nights) {
         load();
         int added = 0;
-        for (JSONObject n : nights) { if (n.optLong("fall") <= 0) continue; if (map.put(n.optLong("fall"), n) == null) added++; }
+        for (JSONObject n : nights) {
+            if (n.optLong("fall") <= 0) continue;
+            boolean skip = false;
+            for (JSONObject o : new java.util.ArrayList<>(map.values())) {
+                if (!LegacySleepNights.sameSleep(o, n)) continue;
+                if (LegacySleepNights.keepOld(o, n)) { skip = true; break; }
+            }
+            if (skip) continue;
+            map.values().removeIf(o -> o.optLong("fall") != n.optLong("fall") && LegacySleepNights.sameSleep(o, n));
+            if (map.put(n.optLong("fall"), n) == null) added++;
+        }
         while (map.size() > KEEP) map.pollFirstEntry();
         try {
             JSONArray a = new JSONArray();

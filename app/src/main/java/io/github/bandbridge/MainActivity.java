@@ -1038,6 +1038,7 @@ public class MainActivity extends Activity {
         BandService s = BandService.instance;
         BandSession bs = s == null ? null : s.session;
         if (bs != null) sb.append("型号 ").append(bs.model()).append(" · 阶段 ").append(bs.phase()).append('\n');
+        sb.append("复制时间 ").append(new java.text.SimpleDateFormat("MM-dd HH:mm:ss", java.util.Locale.ROOT).format(new java.util.Date())).append('\n');
         List<String> lines = BandService.diagLines();
         if (lines.isEmpty()) sb.append("（还没有诊断记录：先连上手环再复制）\n");
         for (String l : lines) sb.append(l).append('\n');

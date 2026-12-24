@@ -15,7 +15,7 @@ import java.util.TreeMap;
  *
  * <ul>
  *   <li>段类型（GB HuaweiSampleProvider.RawTypes）：0x07 深睡 ⇒ 码 3；0x06 浅睡 ⇒ 码 1。
- *       其它类型（真机见过 1、8）<b>不是睡眠</b>：0x07/0x0D 是「状态帧」，GB 对它们一律归为 UNKNOWN ⇒ 丢掉，见 {@link #isSleep}。
+ *       其它类型（真机见过 1、8）<b>不是睡眠</b>（8 看着是「清醒」，见 {@link #AWAKE}）：0x07/0x0D 是「状态帧」，GB 对它们一律归为 UNKNOWN ⇒ 丢掉，见 {@link #isSleep}。
  *       （0.1.13~0.1.25 把它们当浅睡，Band 6 上几分钟的零碎状态被显示成好几觉。）</li>
  *   <li>相邻两段空档 ≤ {@link #MAX_GAP_SEC} 算同一觉，空档记成清醒（码 4）；更长就是另一觉（小睡由 SleepDay 区分）。</li>
  *   <li>老款手环没有快速眼动 / 睡眠分 / 睡眠心率这些，字段填 0；{@code src = "basic"} 标明来源。</li>
@@ -36,6 +36,13 @@ public final class LegacySleepNights {
 
     private LegacySleepNights() {}
 
+    /**
+     * 清醒。2026-12-24 Band 6（Fara-B19）：用户说 7:50 醒过、手环上显示清醒，日志里 7:38 → 8:09 之间
+     * 正好多出一段 3 分钟的类型 8，睡眠分钟数也停在 7:47。GB 没写这个类型，只有这一个样本。
+     * 拼一晚时不用单独处理（两段睡眠之间的空档本来就记清醒），只是不能被 sleep_state 补成浅睡。
+     */
+    public static final int AWAKE = 0x08;
+
     /** 这一段是不是睡眠：只认 0x06 浅睡 / 0x07 深睡 */
     public static boolean isSleep(int rawType) { return rawType == 0x06 || rawType == 0x07; }
 
@@ -55,17 +62,43 @@ public final class LegacySleepNights {
         return out;
     }
 
-    /** 基础睡眠 + sleep_state 里跟它不重叠的段（重叠时信基础睡眠，它分得出深浅） */
+    /**
+     * 基础睡眠 + sleep_state。一段 sleep_state 里基础睡眠占了一半以上 ⇒ 信基础睡眠（它分得出深浅，空档是清醒）；
+     * 占得少 ⇒ 基础睡眠没记全，把没盖住的部分按浅睡补上（不能因为碰到一小段就把整晚丢掉）。
+     */
     public static List<Seg> combine(List<Seg> basic, List<Seg> state) {
-        List<Seg> out = new ArrayList<>();
-        for (Seg s : basic) if (isSleep(s.type)) out.add(s);
-        int n = out.size();
+        List<Seg> real = new ArrayList<>();
+        for (Seg s : basic) if (isSleep(s.type) && s.end > s.start) real.add(s);
+        Collections.sort(real, (a, b) -> Long.compare(a.start, b.start));
+        List<Seg> out = new ArrayList<>(real);
+        for (Seg s : basic) if (s.type == AWAKE && s.end > s.start) real.add(s);
+        Collections.sort(real, (a, b) -> Long.compare(a.start, b.start));
         for (Seg s : state) {
-            boolean hit = false;
-            for (int i = 0; i < n && !hit; i++) hit = s.start < out.get(i).end && out.get(i).start < s.end;
-            if (!hit) out.add(s);
+            List<Seg> gaps = new ArrayList<>();
+            long at = s.start, free = 0;
+            for (Seg r : real) {
+                if (r.end <= at || r.start >= s.end) continue;
+                if (r.start > at) { gaps.add(new Seg(at, r.start, s.type)); free += r.start - at; }
+                at = r.end;
+            }
+            if (at < s.end) { gaps.add(new Seg(at, s.end, s.type)); free += s.end - at; }
+            if (free * 2 > s.end - s.start) out.addAll(gaps);
         }
         return out;
+    }
+
+    /**
+     * 存一条基础睡眠前，跟已存的比：时间重叠的两条是同一觉（每次同步的起点不同，可能只拉到后半夜）。
+     * 新的不到旧的八成长 ⇒ 留旧的（true）；否则新的顶掉旧的。科学睡眠（没有 src）不走这里。
+     */
+    public static boolean keepOld(JSONObject old, JSONObject now) {
+        return (now.optLong("wake", 0) - now.optLong("fall", 0)) * 10 < (old.optLong("wake", 0) - old.optLong("fall", 0)) * 8;
+    }
+
+    /** 两条都是基础睡眠，而且时间重叠 */
+    public static boolean sameSleep(JSONObject a, JSONObject b) {
+        return "basic".equals(a.optString("src")) && "basic".equals(b.optString("src"))
+                && a.optLong("fall", 0) < b.optLong("wake", 0) && b.optLong("fall", 0) < a.optLong("wake", 0);
     }
 
     /** 0.1.25 及更早存下的基础睡眠，又没有深睡 ⇒ 可能是把别的状态当成了浅睡，不可信（深睡只会来自真的 0x07） */
