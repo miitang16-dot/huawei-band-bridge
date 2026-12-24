@@ -11,6 +11,7 @@ import io.github.bandbridge.core.data.DictStore;
 import io.github.bandbridge.core.data.DictSync;
 import io.github.bandbridge.core.data.FeatureUpload;
 import io.github.bandbridge.core.data.HrLiveSession;
+import io.github.bandbridge.core.data.RriStore;
 import io.github.bandbridge.core.data.SampleStore;
 import io.github.bandbridge.core.data.SleepSync;
 import io.github.bandbridge.core.data.StepSync;
@@ -22,6 +23,8 @@ import io.github.bandbridge.core.proto.HuaweiPacket;
 import io.github.bandbridge.core.proto.HuaweiStressParser;
 import io.github.bandbridge.core.proto.HuaweiTLV;
 import io.github.bandbridge.core.proto.LegacySleepNights;
+import io.github.bandbridge.core.proto.MinuteBackfill;
+import io.github.bandbridge.core.proto.hr.RriRecording;
 import io.github.bandbridge.core.proto.packets.Alarms;
 import io.github.bandbridge.core.proto.packets.DataSync;
 import io.github.bandbridge.core.proto.packets.DeviceConfig;
@@ -127,6 +130,8 @@ public final class BandSession {
     private volatile Thread worker;
 
     private final SampleStore samples;
+    private final MinuteBackfill backfill = new MinuteBackfill();
+    private final RriStore rri;
     private final TruSleepStore truSleep;
     private final DictStore stress, emotion;
 
@@ -160,6 +165,7 @@ public final class BandSession {
         this.app = context.getApplicationContext();
         this.hooks = hooks == null ? new Hooks() { } : hooks;
         this.samples = new SampleStore(app);
+        this.rri = new RriStore(app);
         this.truSleep = new TruSleepStore(app);
         this.stress = new DictStore(app, "stress");
         this.emotion = new DictStore(app, DictSync.EMOTION);
@@ -851,9 +857,14 @@ public final class BandSession {
             /* ① heart rate / SpO2 / steps / resting HR — one record per minute on the band */
             long last = samples.lastTs();
             long from = last > 0 ? Math.max(last - 600, now - 10 * 86400L) : now - 3 * 86400L;
-            List<StepSync.Sample> got = new StepSync(rr).quiet((round % 15) != 0).run((int) from, (int) now);
+            from = backfill.from(from, now);
+            StepSync steps = new StepSync(rr).quiet((round % 15) != 0);
+            List<StepSync.Sample> got = steps.run((int) from, (int) now);
             if (myGen != gen) return;
             int added = samples.merge(got);
+            backfill.done(from, now, steps.complete());
+            if (round % 60 == 0 || !steps.complete())
+                Probe.post("hwcover", "24h | " + samples.coverage(now - 86400L, now) + " complete=" + steps.complete());
             if (added > 0) lastDataAt = System.currentTimeMillis();
 
             /* ② TruSleep (file download over 0x2C), every 30 min */
@@ -972,6 +983,7 @@ public final class BandSession {
             }
 
             @Override public void onEnd(HrLiveSession.Snapshot snap) {
+                saveRri(sess, snap);
                 emitHrLive(snap);
                 if (user != null) { try { user.onEnd(snap); } catch (Throwable ignored) { } }
             }
@@ -988,6 +1000,17 @@ public final class BandSession {
             Probe.post("hwlive", "fail | " + t.getClass().getSimpleName() + ":" + t.getMessage());
         } finally {
             hrLiveSess = null;
+        }
+    }
+
+    /** 测完（到点 / 手动停 / 断线）把收到的样本存下来，导出时就有逐拍间隔。 */
+    private void saveRri(HrLiveSession sess, HrLiveSession.Snapshot snap) {
+        try {
+            RriRecording rec = sess.recording();
+            if (rec == null || rec.isEmpty()) return;
+            rri.add(rec.toJson(snap.endedAtMs, snap.endReason));
+        } catch (Throwable t) {
+            Probe.post("hwlive", "save fail | " + t.getClass().getSimpleName() + ":" + t.getMessage());
         }
     }
 

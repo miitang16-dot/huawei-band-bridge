@@ -7,6 +7,7 @@ import java.util.Locale;
 import io.github.bandbridge.core.Probe;
 import io.github.bandbridge.core.proto.HuaweiPacket;
 import io.github.bandbridge.core.proto.hr.RriBeats;
+import io.github.bandbridge.core.proto.hr.RriRecording;
 import io.github.bandbridge.core.proto.packets.HrRriTest;
 import io.github.bandbridge.core.transport.RequestRunner;
 
@@ -200,6 +201,8 @@ public final class HrLiveSession {
     private int packets;
     /** 最近一个包里收下的 RRI（毫秒）；给 UI 回放用，worker 写 / UI 读，所以 volatile + 每次新数组。 */
     private volatile int[] lastPacketRris = new int[0];
+    /** 这次测量收到的全部样本（不过滤），给导出用。 */
+    private volatile RriRecording recording;
 
     /** @param rr 已经认证好的传输（同一个 runner 一次只能有一个消费者，见类注释） */
     public HrLiveSession(RequestRunner rr) { this.rr = rr; }
@@ -244,6 +247,9 @@ public final class HrLiveSession {
     /** 当前 / 最近一次的快照；从来没跑过 = null。 */
     public Snapshot snapshot() { return last; }
 
+    /** 最近一次测量的全部样本；从来没跑过 = null。测完再读（见 {@link Callback#onEnd}）。 */
+    public RriRecording recording() { return recording; }
+
     /** 还在测吗。 */
     public boolean isRunning() { return running; }
 
@@ -282,6 +288,7 @@ public final class HrLiveSession {
         lastLagMs = -1L;
         startedAtMs = System.currentTimeMillis();
         endedAtMs = 0L;
+        recording = new RriRecording(startedAtMs, plannedSeconds);
         lastProbeAtMs = 0L;
         running = true;
         last = Snapshot.starting(startedAtMs, plannedSeconds);
@@ -378,11 +385,16 @@ public final class HrLiveSession {
         long at = System.currentTimeMillis();
         int added = 0;
         int[] accepted = new int[cs.size()];
+        int[] raw = new int[cs.size() * 2];
+        int k = 0;
         for (HrRriTest.RriData.Response.rriSqiData d : cs) {
             // rri 是 short、sqi 是 byte：两端都按无符号读，别把 >127 的拍读成负数
             int rri = d.rri & 0xFFFF;
+            raw[k++] = rri;
+            raw[k++] = d.sqi & 0xFF;
             if (beats.add(rri, d.sqi & 0xFF, at)) accepted[added++] = rri;
         }
+        recording.addPacket(at, raw);
         // 给 UI 的「按包回放」：只留这一包里收下的 RRI（顺序不变）
         lastPacketRris = added == accepted.length ? accepted : Arrays.copyOf(accepted, added);
         packets++;

@@ -52,6 +52,7 @@ import io.github.bandbridge.core.Probe;
  *     samples/2026-12-11.csv     每分钟数据，一天一个文件
  *     sleep/2026-12-11.csv       睡眠分段
  *     trusleep/2026-12-11.csv    科学睡眠（按入睡那天）
+ *     rri/2026-12-11.csv         逐拍间隔（每次心跳直播的全部样本）
  *     stress/…  emotion/…        压力 / 情绪
  * </pre>
  * 每个文件的内容记一个指纹，下次只写变了的（新的一天、今天多出来的数据、手环晚到的数据）。

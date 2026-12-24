@@ -33,10 +33,16 @@ public final class StepSync {
 
     /* ★3.294 每分钟一轮之后，count / done 两条探针每分钟都写太吵 ⇒ quiet 时只写失败 */
     private boolean quiet = false;
+    private boolean complete = false;
+
+    /** 上一次 {@link #run} 是不是每一页都拿到了；false = 中间有漏，要重拉。 */
+    public boolean complete() { return complete; }
+
     public StepSync quiet(boolean q) { this.quiet = q; return this; }
 
     public List<Sample> run(int startSec, int endSec) throws InterruptedException {
         List<Sample> out = new ArrayList<>();
+        complete = false;
         HuaweiPacket.ParamsProvider pp = rr.params();
         int count;
         try {
@@ -47,14 +53,14 @@ public final class StepSync {
         } catch (InterruptedException ie) { throw ie; }
         catch (Throwable t) { probe("count fail | " + why(t)); return out; }
 
-        int bad = 0;
+        int bad = 0, unparsed = 0;
         for (int i = 0; i < count && i < MAX_PAGES; i++) {
             try {
                 HuaweiPacket p = rr.call(new FitnessData.MessageData.Request(pp, FitnessData.MessageData.stepId, (short) i), T, "StepData#" + i);
                 if (!(p instanceof FitnessData.MessageData.StepResponse)) { bad++; continue; }
                 FitnessData.MessageData.StepResponse r = (FitnessData.MessageData.StepResponse) p;
                 for (FitnessData.MessageData.StepResponse.SubContainer c : r.containers) {
-                    if (c.parsedData == null) continue;
+                    if (c.parsedData == null) { unparsed++; continue; }
                     /* 心率/血氧/静息心率在包里是单字节、按有符号读出来的：
                        -1 = 这一分钟没有（也是 0xFF 无效值）；>127 的心率读出来是负数 ⇒ &0xFF 还原，别当成「没有」 */
                     int hr = c.heartrate == -1 ? 0 : (c.heartrate & 0xFF);
@@ -72,9 +78,10 @@ public final class StepSync {
                 if (bad >= 8) { probe("too many bad pages, stop at " + i); break; }
             }
         }
+        complete = bad == 0;
         int nHr = 0, nSpo = 0, lastHr = 0, lastSpo = 0;
         for (Sample s : out) { if (s.hr > 0) { nHr++; lastHr = s.hr; } if (s.spo > 0) { nSpo++; lastSpo = s.spo; } }
-        if (!quiet || bad > 0) probe("done | samples=" + out.size() + " hr=" + nHr + " (last " + lastHr + ") spo=" + nSpo + " (last " + lastSpo + ") bad=" + bad);
+        if (!quiet || bad > 0 || unparsed > 0) probe("done | samples=" + out.size() + " hr=" + nHr + " (last " + lastHr + ") spo=" + nSpo + " (last " + lastSpo + ") bad=" + bad + " unparsed=" + unparsed);
         return out;
     }
 

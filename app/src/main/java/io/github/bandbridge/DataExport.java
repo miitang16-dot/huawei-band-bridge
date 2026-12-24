@@ -7,6 +7,8 @@ import android.os.Build;
 import android.os.Environment;
 import android.provider.MediaStore;
 
+import io.github.bandbridge.core.proto.hr.RriRecording;
+
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -123,7 +125,7 @@ public final class DataExport {
         json.append("  \"app\": \"Huawei Band Bridge\",\n");
         json.append("  \"version\": \"").append(BuildInfo.VERSION).append("\",\n");
         json.append("  \"exportedAt\": \"").append(isoNow()).append("\",\n");
-        json.append("  \"note\": \"本机存档原样导出；hw_samples 每行是 [秒级时间戳, 心率, 血氧, 步数, 静息心率]；hw_sleep 每行是 [开始秒, 结束秒, 睡眠类型]。\",\n");
+        json.append("  \"note\": \"本机存档原样导出；hw_samples 每行是 [秒级时间戳, 心率, 血氧, 步数, 静息心率]；hw_sleep 每行是 [开始秒, 结束秒, 睡眠类型]；hw_rri 的 packets 每行是 [包到达毫秒, rri, sqi, rri, sqi, …]，sqi=0 是手环标为无效的样本。心率写 0 表示那一分钟没有读数。\",\n");
         json.append("  \"files\": {\n");
         boolean first = true;
         for (File f : dataFiles) {
@@ -159,6 +161,21 @@ public final class DataExport {
                 bucket.put(row);
             }
             for (Map.Entry<String, JSONArray> e : byDay.entrySet()) out.put(e.getKey(), positionalCsv(e.getValue()));
+            return out;
+        }
+
+        if (isRri(root)) {
+            JSONArray array = (JSONArray) root;
+            Map<String, StringBuilder> days = new java.util.TreeMap<>();
+            for (int i = 0; i < array.length(); i++) {
+                JSONObject rec = array.optJSONObject(i);
+                if (rec == null) continue;
+                String day = dateOf(rec.optLong("start", 0));
+                StringBuilder sb = days.get(day);
+                if (sb == null) days.put(day, sb = new StringBuilder(RriRecording.CSV_HEADER));
+                try { RriRecording.appendCsv(sb, rec); } catch (Throwable ignored) { }
+            }
+            for (Map.Entry<String, StringBuilder> e : days.entrySet()) out.put(e.getKey(), e.getValue().toString());
             return out;
         }
 
@@ -214,10 +231,24 @@ public final class DataExport {
             JSONArray array = (JSONArray) root;
             if (array.length() == 0) return null;
             if (isPositional(array)) return positionalCsv(array);
+            if (isRri(root)) {
+                StringBuilder sb = new StringBuilder(RriRecording.CSV_HEADER);
+                for (int i = 0; i < array.length(); i++) {
+                    try { RriRecording.appendCsv(sb, array.getJSONObject(i)); } catch (Throwable ignored) { }
+                }
+                return sb.toString();
+            }
         }
         List<Map<String, String>> rows = objectRows(root);
         if (rows.isEmpty()) return null;
         return renderCsv(rows);
+    }
+
+    /** hw_rri.json：一次心跳直播一个对象，里面有 packets。 */
+    private static boolean isRri(Object root) {
+        if (!(root instanceof JSONArray)) return false;
+        JSONObject first = ((JSONArray) root).optJSONObject(0);
+        return first != null && first.has("packets");
     }
 
     /** 分钟数据存的是 [t, hr, spo, steps, rhr]。 */
