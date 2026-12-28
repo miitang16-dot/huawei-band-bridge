@@ -94,9 +94,15 @@ public final class HuaweiLink {
     public static final String SP_FILE = "bandbridge_link";
     private static final int  AUTO_MAX_FAIL = 3;
     private static final long AUTO_RECYCLE_MS = 10 * 60 * 1000L;
+    /* ★0.1.29 autoConnect 等不到任何回调时，以前整段哑等（界面停在「在找手环」、日志一行不写）。
+       现在每 30 秒写一行 wait；第 3 个 30 秒（90 秒）还没连上算一次失败，攒够 AUTO_MAX_FAIL 次退回扫描。 */
+    private static final long AUTO_WAIT_STEP_MS = 30 * 1000L;
+    private static final int  AUTO_WAIT_STEPS = 3;
     private int autoFails = 0;
     private boolean autoPending = false;
     private int autoToken = 0;
+    private int autoWaitStep = 0;
+    private boolean autoWaiting = false;
 
     /** 打开/关闭「认得的手环交给系统蓝牙栈自动连」。默认开；下次 start()/重扫时生效。 */
     public static void setAutoConnect(Context c, boolean on) {
@@ -116,6 +122,12 @@ public final class HuaweiLink {
     private void saveAddr(String a) {
         if (a == null || a.isEmpty()) return;
         try { ctx.getSharedPreferences(SP_FILE, Context.MODE_PRIVATE).edit().putString("addr", a).apply(); } catch (Throwable ignored) { }
+    }
+
+    /** 地址只留后 5 个字符（例如 ":56:AE"）：日志里够认出是哪台，不把整条 MAC 打出来。 */
+    private static String addrTail(String a) {
+        if (a == null || a.isEmpty()) return "?";
+        return a.length() <= 5 ? a : a.substring(a.length() - 5);
     }
 
     /* 写队列 —— 一次只许一片在飞 */
@@ -422,21 +434,43 @@ public final class HuaweiLink {
             curAddr = addr;
             ready = false;
             autoPending = true;
-            report("auto", "try=" + (autoFails + 1));
+            report("auto", "try=" + (autoFails + 1) + " fails=" + autoFails
+                    + " bt=" + (adapter != null && adapter.isEnabled() ? "on" : "off")
+                    + " addr=…" + addrTail(addr));
             gatt = d.connectGatt(ctx, true, gattCb, BluetoothDevice.TRANSPORT_LE);
-            if (gatt == null) { autoPending = false; autoFails++; report("autofail", "gattnull"); return false; }
+            if (gatt == null) { autoPending = false; autoWaiting = false; autoFails++; report("autofail", "gattnull"); return false; }
             /* 挂太久就重下一次（这个定时器在后台被冻住也无妨：系统那边一直在等，回到前台再重下）*/
             final int my = ++autoToken;
             h.postDelayed(() -> {
                 if (!want || ready || !autoPending || my != autoToken) return;
                 report("autorecycle");
                 autoPending = false;
+                autoWaiting = false;
                 closeGatt();
                 beginScan();
             }, AUTO_RECYCLE_MS);
+            /* ★0.1.29 等不到回音也要说话：每 30 秒一行 wait。90 秒还没连上 ⇒ 算一次失败；够 AUTO_MAX_FAIL 次就退回扫描 */
+            autoWaitStep = 0;
+            autoWaiting = true;
+            h.postDelayed(new Runnable() {
+                @Override public void run() {
+                    if (!want || ready || !autoPending || !autoWaiting || my != autoToken) return;
+                    autoWaitStep++;
+                    int secs = (int) (autoWaitStep * (AUTO_WAIT_STEP_MS / 1000L));
+                    report("auto", "wait " + secs + "s | try=" + (autoFails + 1));
+                    if (autoWaitStep < AUTO_WAIT_STEPS) { h.postDelayed(this, AUTO_WAIT_STEP_MS); return; }
+                    autoWaiting = false;
+                    autoPending = false;
+                    autoFails++;
+                    report("autofail", "waitTimeout n=" + autoFails + " after " + secs + "s");
+                    closeGatt();
+                    if (want) beginScan();
+                }
+            }, AUTO_WAIT_STEP_MS);
             return true;
         } catch (Throwable t) {
             autoPending = false;
+            autoWaiting = false;
             autoFails++;
             report("autofail", t.getClass().getSimpleName());
             return false;
@@ -447,6 +481,7 @@ public final class HuaweiLink {
 
     private void closeGatt() {
         autoToken++;                                         // 旧的自动直连重下定时器作废
+        autoWaiting = false;
         BluetoothGatt g = gatt;
         gatt = null;
         writeChr = null;

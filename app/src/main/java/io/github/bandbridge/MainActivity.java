@@ -26,6 +26,7 @@ import io.github.bandbridge.core.BandSession;
 import io.github.bandbridge.core.data.HrLiveSession;
 import io.github.bandbridge.core.proto.packets.Alarms;
 import io.github.bandbridge.core.proto.hr.BeatReplay;
+import io.github.bandbridge.core.transport.HuaweiLink;
 
 import org.json.JSONObject;
 
@@ -52,6 +53,7 @@ public class MainActivity extends Activity {
 
     /* connection */
     private TextView connPill, connTitle, connMeta, connHint, connBtn, syncBtn;
+    private Switch scanSwitch;
     /* health link */
     private TextView healthSub;
     private volatile boolean healthLoading;
@@ -183,6 +185,29 @@ public class MainActivity extends Activity {
         connHint = ui.small("第一次用：先在「华为运动健康」里删除这个手环（或把手环恢复出厂）。两个 App 不能同时连着它。");
         connHint.setPadding(0, ui.dp(12), 0, 0);
         c.addView(connHint);
+
+        /* ★0.1.29 自动直连等不到回音时的出路：勾上就只走扫描 */
+        scanSwitch = new Switch(this);
+        scanSwitch.setText("始终用扫描连接（不用系统蓝牙自动连）");
+        scanSwitch.setTextColor(ui.t.ink);
+        scanSwitch.setChecked(!HuaweiLink.isAutoConnect(this));
+        scanSwitch.setOnCheckedChangeListener((b, on) -> setScanOnly(on));
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(-1, -2);
+        slp.topMargin = ui.dp(12);
+        c.addView(scanSwitch, slp);
+    }
+
+    /** ★0.1.29 「连接」卡住时的出路：切换连接方式（自动直连 ↔ 扫描）。没连上就立刻按新方式重来。 */
+    private void setScanOnly(boolean scanOnly) {
+        HuaweiLink.setAutoConnect(this, !scanOnly);
+        BandService s = BandService.instance;
+        if (s == null) { toast(scanOnly ? "下次连接用扫描" : "下次连接用系统蓝牙自动连"); return; }
+        boolean ready = s.session != null && s.session.isReady();
+        if (ready) { toast(scanOnly ? "已改成扫描连接，断开重连时生效" : "已改回系统蓝牙自动连，断开重连时生效"); return; }
+        getSharedPreferences(BandService.SP, MODE_PRIVATE).edit().putBoolean("auto", true).apply();
+        BandService.stop(this);
+        h.postDelayed(() -> BandService.start(this), 400);
+        toast(scanOnly ? "改成扫描连接了，正在重新找手环" : "改回系统蓝牙自动连了，正在重新找手环");
     }
 
     private void buildHealthLink(LinearLayout col) {
@@ -956,7 +981,7 @@ public class MainActivity extends Activity {
                 ui.chipButton("复制", v -> copyDiag()), null);
 
         logToggle = ui.text("展开", 13, ui.t.accent, Ui.MEDIUM);
-        ui.row(g, "日志", "排查问题用，只在内存里，退出就清空", logToggle, v -> {
+        ui.row(g, "日志", "排查问题用，只留最近 80 条，强杀 App 才清空", logToggle, v -> {
             logOpen = !logOpen;
             logView.setVisibility(logOpen ? View.VISIBLE : View.GONE);
             logToggle.setText(logOpen ? "收起" : "展开");
